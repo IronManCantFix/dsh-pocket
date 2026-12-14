@@ -935,11 +935,87 @@ function PocketSettingsTab({ rpcCall, t }) {
   );
 }
 
-// 侧边栏「手机访问」入口（仅桌面端）：注册在 sidebar.footer.action 槽位——
-// dsh 侧边栏的渲染顺序是 footer.action（上）→ settings（设置按钮，下），
-// 所以入口天然位于设置按钮上方。点击直接渲染完整配置页（自包含对话框，
-// 不依赖 dsh 设置面板的内部状态：官方无 API 可从外部打开设置面板并定位
-// 到指定 section，因此这里自渲染，同时从设置面板移除原 settings.section 入口）。
+// ---------- 侧边栏「手机访问」入口：注册为顶部面板行 ----------
+//
+// 用户要的位置是「和哨兵监控 / 用量分析 一样，在左侧栏顶部」——那两个是
+// **`sidebar.panellist`** 的条目（顶部面板列表，渲染在 New Session 之下、
+// 工作区之上），不是 footer 动作区。宿主的机制（dsh-client-ui-sidebar 编译产物）：
+//   · `sidebar.panellist` 是 list 槽位，每条只需 { id, order, label }；
+//   · 行的**图标**由宿主调 renderFactorySlot('sidebar.panel.icon', { id, size, active })
+//     取得，它内部再 renderSlot('sidebar.panellist', …, { only: id }) —— 所以
+//     图标组件必须注册在 `sidebar.panellist` 上、并用 only:id 命中；
+//   · 行被点击时宿主调 layout.selectPanel(id)，因此**必须**同时往 keyed 的
+//     `main` 槽位注册 { key: id } 的面板，否则 selectPanel 会抛
+//     「main panel "<id>" is not registered」，点一下即报错。
+// 面板内容是完整配置页，与移动端全屏页复用同一个 PocketSettingsTab。
+
+/** 面板 id / main keyed slot 的 key。加插件前缀避免与其它插件撞 key。 */
+const POCKET_PANEL_ID = 'dsh-pocket-phone-access';
+
+/**
+ * 顶部面板行里的图标。
+ *
+ * 宿主传 size（宽栏 16 / 收起 18）与 active（该面板是否正在显示），这里跟随
+ * 官方条的形态：active 用主文字色、否则用次级色，与哨兵/用量分析一致。
+ * 图标本身用内联 SVG 而不是 primitives 的具名图标 —— 见下方注释。
+ */
+function PocketPanelIcon({ size = 16, active = false }) {
+  return h('span', {
+    style: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: active ? 'var(--dsw-alias-label-primary, inherit)' : 'var(--dsw-alias-label-secondary, inherit)',
+    },
+  }, h(PhoneIcon, { size }));
+}
+
+/**
+ * 手机轮廓图标（内联 SVG）。
+ *
+ * 为什么不用 primitives 的具名图标：本插件已在 `IconRefreshOutline16` 上踩过
+ * 一次坑 —— 新版 primitives 会**移除**旧图标名，具名导入拿到 undefined 后
+ * 要么整条 slot 崩（React #130），要么静默退化成文本。图标只是装饰，不值得
+ * 为它承担跨版本风险；内联 SVG 无依赖、任何宿主版本都画得出来。
+ * 用 currentColor 描边，颜色交给父级的 CSS 变量。
+ */
+function PhoneIcon({ size = 16 }) {
+  return h('svg', {
+    width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+    stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+    'aria-hidden': true, focusable: false, style: { display: 'block' },
+  },
+    h('rect', { x: 7, y: 2.5, width: 10, height: 19, rx: 2.4 }),
+    h('line', { x1: 10.6, y1: 18.6, x2: 13.4, y2: 18.6 }),
+  );
+}
+
+/**
+ * `main` 槽位的面板页：包一层滚动容器 + 标题，正文复用 PocketSettingsTab。
+ *
+ * 卡片自身 maxWidth 480，在宽屏下会被官方中心列拉满；这里用与设置页一致的
+ * 留白，让它在桌面与窄屏下都读得舒服。
+ */
+function PocketPanelPage({ rpcCall, t }) {
+  return h('div', {
+    style: {
+      height: '100%',
+      overflowY: 'auto',
+      boxSizing: 'border-box',
+      padding: '20px 16px 32px',
+    },
+  },
+    h('div', { style: { maxWidth: 560, margin: '0 auto' } },
+      h('h1', { style: { fontSize: 18, fontWeight: 600, margin: '0 0 14px', color: 'var(--dsw-alias-label-primary, inherit)' } }, t('section')),
+      h(PocketSettingsTab, { rpcCall, t }),
+    ),
+  );
+}
+
+// 侧边栏「手机访问」入口（旧形态，保留给**不支持 panellist 的旧宿主**兜底）：
+// 注册在 sidebar.footer.action 槽位——dsh 侧边栏的渲染顺序是 footer.action（上）
+// → settings（设置按钮，下），所以入口天然位于设置按钮上方。点击直接渲染完整
+// 配置页（自包含对话框，不依赖 dsh 设置面板的内部状态）。
 //
 // 侧边栏收起时：宿主 SidebarRoot 给本槽位的每个条目传 `wide`（收起动画结束后
 // 变为 false），官方条目此时都变成 36×36 圆形纯图标按钮（见 ui-settings-general
@@ -954,6 +1030,29 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
     q.addEventListener('change', on);
     return () => q.removeEventListener('change', on);
   }, []);
+
+  // 顶部面板行存在时**整个底部入口都不渲染**（见 apply 里「总是注册、组件自判」
+  // 的注释）。判据用「我们那一行的图标是否已经渲染出来」这个运行时 DOM 事实：
+  //   · PanelRow 本身不带任何 data-* 标识（只有 aria-label，会随语言变），
+  //     不能拿它当锚点；
+  //   · 但行的图标走 renderFactorySlot('sidebar.panel.icon') →
+  //     renderSlot('sidebar.panellist', …, { only: id })，而 list 槽位的每个
+  //     贡献项都会被渲染器包进 `<div data-slot-item data-plugin="<模块id>">`
+  //     （dsh-client-ui-renderer 的 Anchor）。data-plugin 就是我们插件的模块 id，
+  //     唯一且与语言/类名哈希无关 —— 用它判断「顶部那一行确实出来了」。
+  // 用 MutationObserver 而不是查一次：侧边栏可能晚于本组件挂载，且会话切换会
+  // 重建侧边栏 DOM。
+  const [superseded, setSuperseded] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const row = document.querySelector(`[data-slot-item][data-plugin="${name}"]`);
+      setSuperseded(row !== null);
+    };
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
   // Esc 关闭对话框
   useEffect(() => {
     if (!open) return;
@@ -967,6 +1066,8 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
     const prev = document.activeElement;
     return () => { try { prev?.focus?.(); } catch { /* 元素可能已移除 */ } };
   }, [open]);
+  // 顶部面板行已渲染 → 底部这个旧入口整体让位（否则同一功能出现两遍）。
+  if (superseded) return null;
   if (narrow) return null; // 仅桌面端显示入口
 
   const label = t('entryLabel');
@@ -1080,9 +1181,10 @@ export function apply(ctx) {
   const translate = ctx.locale.bind(POCKET_NS);
   ctx.effect(() => ctx.locale.register(POCKET_NS, { zh: POCKET_ZH, en: POCKET_EN }), 'dsh-pocket: pocket locale dictionaries');
 
-  mobileApply(ctx, {
-    render: () => h(PocketSettingsTab, { rpcCall, t: translate }),
-  });
+  // 移动端适配（dsh-web-mobile 移植）：抽屉布局/触控/安全区，仅窄屏生效。
+  // 「手机访问」入口不再由移动端单独提供 —— 它是宿主 sidebar.panellist 的
+  // 顶部面板行，窄屏抽屉渲染的就是同一份侧边栏，位置天然一致。
+  mobileApply(ctx);
 
   // 桌面配置页的状态层样式（hover/focus/disabled/入场动画）：一次注入，
   // 卸载时移除；作用域全部钉在自有 data-* 钩子上。
@@ -1095,8 +1197,59 @@ export function apply(ctx) {
     return () => tag.remove();
   }, 'dsh-pocket: client ui state styles');
 
-  // 侧边栏「手机访问」入口（仅桌面端，位于设置按钮上方）；配置页自渲染对话框。
-  // 注意：不再注册 settings.section——设置面板里不再出现「手机访问」tab。
+  // ---------- 侧边栏顶部「手机访问」面板行（主入口） ----------
+  //
+  // 两条注册必须成对：panellist 行负责「在顶部列表里出现 + 给图标 + 给标题」，
+  // main 面板负责「点开后有东西可显示」。缺了 main，宿主的 selectPanel(id)
+  // 会抛「main panel "<id>" is not registered」——点了直接报错。
+  //
+  // 用 inject 等待宿主声明（老宿主没有 panellist / main 时回调根本不跑，
+  // 入口自然缺席，而不是报错），再注册。
+  ctx.slots.inject('sidebar.panellist', () => {
+    const disposers = [];
+    try {
+      disposers.push(ctx.slots.register(
+        {
+          name: 'sidebar.panellist',
+          id: POCKET_PANEL_ID,
+          // 与哨兵（24）/ 用量分析（50）同区；取 30 排在哨兵之后、用量分析之前。
+          order: 30,
+          locale: POCKET_NS,
+          label: () => translate('section'),
+        },
+        PocketPanelIcon,
+      ));
+    } catch (err) {
+      // 注册失败不能拖垮插件树（apply 抛错会让整个 harness 起不来）
+      console.warn('[dsh-pocket] sidebar.panellist 注册失败，退回底部入口：', err?.message ?? err);
+    }
+    return () => {
+      for (const dispose of disposers) {
+        try { dispose(); } catch { /* 忽略 */ }
+      }
+    };
+  });
+
+  ctx.slots.inject('main', () => ctx.slots.register(
+    {
+      name: 'main',
+      key: POCKET_PANEL_ID,
+      locale: POCKET_NS,
+      inject: () => ({ rpcCall, t: translate }),
+    },
+    PocketPanelPage,
+  ));
+
+  // 旧形态兜底入口（侧边栏底部、设置按钮上方）。
+  //
+  // 为什么不能「有 panellist 就不注册」：`ctx.slots.entriesOfSlot('sidebar.panellist')`
+  // 只有在**宿主已经声明该槽位之后**才返回非空，而本插件 apply 与 ui-sidebar 的
+  // 加载顺序不保证 —— 在 apply 时查一次极可能得到空数组，于是把兜底也注册上，
+  // 顶部和底部就同时出现两个入口（正是用户报的「还在左下角」）。
+  //
+  // 改为**总是注册、组件自己判断要不要渲染**：它用 MutationObserver 盯住侧边栏
+  // 顶部面板列表里有没有本插件那一行（宿主渲染后一定有），有就返回 null。
+  // 这是运行时事实，不受插件加载顺序影响。
   ctx.slots.inject('sidebar.footer.action', () =>
     ctx.slots.register(
       {

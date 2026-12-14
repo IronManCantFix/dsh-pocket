@@ -85,38 +85,6 @@ export const OVERLAY_SELECTOR = [
 ].join(', ')
 
 /**
- * 「手机访问」全屏配置页（`[data-mobile-nav="phone-access"]`）。
- *
- * 它是页面级视图，portal 到 body —— 既不在抽屉 DOM 里，也不该按抽屉的规则
- * 收尾。抽成常量是因为**三条**守卫都要豁免它，任何一条漏掉都会让用户刚点开
- * 的配置页被抽屉一起带走：
- *   1. Escape：抽屉监听 Esc 收起，会与配置页自己的 Esc 处理抢同一次按键；
- *   2. 点抽屉外就关：配置页铺满视口，它的每一次点击都在抽屉之外；
- *   3. 新出现的 aria-modal 自动收抽屉（issue #99）：配置页本身带
- *      aria-modal="true"，抽屉会在它挂载的瞬间把自己收起来 —— 视觉上就是
- *      「点一下入口，抽屉没了、配置页也没了」。
- *
- * @type {string}
- */
-export const PHONE_ACCESS_SELECTOR = '[data-mobile-nav="phone-access"]'
-
-/**
- * 抽屉顶部菜单里「手机访问」的入口按钮。
- *
- * **故意不列进 NAV_TARGETS**：那条路是「捕获期点一下就把抽屉关掉」，而入口
- * 按钮自己住在抽屉里 —— 抽屉一关，侧边栏连同这个按钮一起被 React 卸载，
- * 紧接着到达的 onClick 就落在已脱离事件树的节点上，setOpen(true) 永远不执行。
- * 这正是 MobileNavOverlay 注释里记着的「捕获期关抽屉抢在 React 处理 click
- * 之前」那类事故。
- *
- * 改为由按钮自己的 onClick 收尾：先 setOpen(true) 打开配置页（portal 到 body，
- * 与抽屉无关），再调 toggleSidebar() 收起抽屉让出屏幕。顺序由 React 事件保证。
- *
- * @type {string}
- */
-export const PHONE_ACCESS_ENTRY_SELECTOR = '[data-mobile-nav="phone-access-entry"]'
-
-/**
  * 真正的模态对话框（设置 / 导出 / PIN 等），显式排除 DSH 0.2.2 抽屉侧边栏自身。
  *
  * 0.2.2 起窄屏展开抽屉时，宿主会给 `[data-dsh-sidebar-root]` 挂 `role="dialog"`

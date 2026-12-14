@@ -442,145 +442,6 @@ export const MOBILE_CSS = `
     inset: -6px;
   }
 
-  /* ---------- 抽屉顶部菜单：「手机访问」入口 ----------
-     入口由 MobilePhoneAccess 运行时 append 进 _topStrip / _logoRow（这两个横条
-     在 DSH 0.2.3-alpha.4 没有对外插槽）。形态刻意与同一行的
-     [data-sidebar-toggle] 对齐：36×36 圆形、纯图标、hover 走官方 token ——
-     两者并排时读起来是同一组"顶部菜单"，而不是一个外挂控件。
-
-     注意**不要**给容器加 margin-left:auto：_topStrip 是 justify-content:flex-end，
-     容器紧跟 toggle 自然就靠右；加了 auto 反而在 _logoRow（左品牌右按钮）里
-     把入口推到最左，与 toggle 分居两端。 */
-  [data-mobile-nav="menu"] {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex: none;
-  }
-  [data-mobile-nav="phone-access-entry"] {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    flex: none;
-    padding: 0;
-    border: none;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--dsw-alias-label-secondary, inherit);
-    cursor: pointer;
-    position: relative;
-    -webkit-tap-highlight-color: transparent;
-  }
-  [data-mobile-nav="phone-access-entry"]:hover {
-    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
-  }
-  [data-mobile-nav="phone-access-entry"]:focus-visible {
-    outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
-    outline-offset: 1px;
-  }
-  /* 视觉 36px、触控热区 44px：透明 ::before 撑开命中区域，不改布局盒。 */
-  [data-mobile-nav="phone-access-entry"]::before {
-    content: '';
-    position: absolute;
-    inset: -4px;
-    border-radius: 50%;
-  }
-  /* 窄屏抽屉顶栏已压到 40px（见上面的 _logoRow/_topStrip 收紧规则），36px 的
-     按钮再叠 margin 会把横条撑高；这里只保留垂直居中，不再额外留边。 */
-  [data-mobile-nav="frame"] [class*="_sidebarCol"] [data-mobile-nav="menu"] {
-    margin: 0;
-  }
-
-  /* ---------- 「手机访问」全屏配置页 ----------
-     它是页面级视图（portal 到 document.body），不是桌面那种居中卡片。层级
-     取 1210：与宿主模态层同档、高于抽屉（1200），低于菜单层（1220）——
-     配置页里打开的下拉菜单仍然要能盖住它，而它自己必须盖住抽屉。
-
-     用 100dvh 而不是 100vh：手机浏览器地址栏收放会改 vh，dvh 跟着实际可视区
-     走，底部的"恢复出厂设置"按钮不会被地址栏切掉。 */
-  [data-mobile-nav="phone-access"] {
-    position: fixed;
-    inset: 0;
-    /* 与上面那条通用模态层规则同值（1210），这里显式 !important 是**故意的**：
-       配置页是 body 的直接子元素且带 role=dialog/aria-modal，会被通用规则
-       body > [role="dialog"][aria-modal="true"] 一并命中。两处必须同值 ——
-       任何一边单独调都会让配置页与其它模态互相盖住。 */
-    z-index: 1210 !important;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    width: 100%;
-    height: 100dvh;
-    background: var(--dsw-alias-bg-base, #fff);
-    color: var(--dsw-alias-label-primary, inherit);
-    /* 安全区：顶部让开刘海/状态栏，底部让开手势条。 */
-    padding-top: var(--dsh-safe-area-top, env(safe-area-inset-top, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  /* 顶部标题栏与聊天头部同高（40px + 安全区），左中右三段：返回 / 标题 / 占位。 */
-  [data-mobile-nav="phone-access-bar"] {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex: none;
-    height: 48px;
-    box-sizing: border-box;
-    padding: 0 8px;
-    border-bottom: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
-  }
-  [data-mobile-nav="phone-access-bar"] > strong {
-    flex: 1;
-    min-width: 0;
-    text-align: center;
-    font-size: 15px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  [data-mobile-nav="phone-access-close"] {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    flex: none;
-    height: 36px;
-    padding: 0 10px 0 6px;
-    border: none;
-    border-radius: 18px;
-    background: transparent;
-    color: var(--dsw-alias-state-business-primary, #4f6ef7);
-    font: inherit;
-    font-size: 15px;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  [data-mobile-nav="phone-access-close"]:hover {
-    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
-  }
-  [data-mobile-nav="phone-access-close"]:focus-visible {
-    outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
-    outline-offset: 1px;
-  }
-  /* 与返回键等宽的占位，标题才是真居中而不是被左侧键挤偏。 */
-  [data-mobile-nav="phone-access-spacer"] {
-    flex: none;
-    width: 62px;
-  }
-  /* 正文：唯一滚动容器。overscroll-behavior:contain 阻止滑到底后把滚动传给
-     底层会话列表（移动端串滚是最容易被当成"页面坏了"的细节）。 */
-  [data-mobile-nav="phone-access-body"] {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    padding: 16px 16px 24px;
-    box-sizing: border-box;
-  }
-
   /* DSH 0.2.2 的开抽屉按钮座（leadingSeat）是 AppFrame 内的 position:absolute：
      1) 必须叠加 --dsh-safe-area-top，否则刘海屏/PWA 下会陷在状态栏里，与下移后
         的聊天头部错位（头部左侧空出）；
@@ -1005,7 +866,7 @@ export const MOBILE_CSS = `
      样式而摘掉），会被这条 max-width 命中 → 铺满视口的全屏页被压成
      100vw-32，左右各露出 16px 的底层界面。页面级视图的宽度由它自己的
      规则（width:100%）决定，这里只针对「居中小卡片」这一类。 */
-  [aria-modal="true"]:not([data-dsh-sidebar-root]):not([data-shortcut-modal="settings"]):not([data-mobile-nav="phone-access"]) {
+  [aria-modal="true"]:not([data-dsh-sidebar-root]):not([data-shortcut-modal="settings"]) {
     max-width: calc(100vw - 32px) !important;
   }
   /* Nav bar: hide the "Settings" caption (redundant on a full-width sheet)
@@ -1490,13 +1351,7 @@ export const MOBILE_CSS = `
   [data-mobile-nav="session-log"],
   [data-mobile-nav="explorer"],
   [data-mobile-nav="menu"],
-  [data-mobile-nav="phone-access-entry"],
   [data-mobile-nav="drawer-actions"] {
-    display: none !important;
-  }
-  /* 全屏配置页在宽屏下让位给 index.jsx 的居中卡片对话框：同一份设置内容不能
-     同时出现两遍（宽屏用户会看到卡片上又叠一层全屏页）。 */
-  [data-mobile-nav="phone-access"] {
     display: none !important;
   }
 }

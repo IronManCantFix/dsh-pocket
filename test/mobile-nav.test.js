@@ -446,52 +446,58 @@ test('CSS 不得出现嵌套 :has()（规范非法，整条规则会被解析器
   );
 });
 
-// 「手机访问」全屏配置页（client/mobile/MobilePhoneAccess.tsx）。
-// 它是**页面级**视图：铺满视口、portal 到 document.body、脱离抽屉的层叠上下文。
-// 真机验证（Chromium 158 + 0.2.3-alpha.4 真实 DOM）暴露过一个具体缺陷：
-// 配置页带 role="dialog"/aria-modal="true"（无障碍语义，不该为绕开样式而摘掉），
-// 于是被「导出对话框不得溢出视口」那条 max-width: calc(100vw - 32px) 一并命中
-// → 铺满视口的全屏页被压成 100vw-32，左右各露出 16px 底层界面。
-// 这条守住「页面级浮层必须排除在居中小卡片的宽度约束之外」。
-test('手机访问配置页：铺满视口、在 body 下、且不受「导出小卡片」宽度约束', () => {
-  const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
-  const src = readFileSync(new URL('../client/mobile/MobilePhoneAccess.tsx', import.meta.url), 'utf8');
-
-  // 1) 页面级容器：position:fixed + inset:0 + 撑满视口
-  const pageRule = css.match(/\[data-mobile-nav="phone-access"\]\s*\{([^}]*)\}/);
-  assert.ok(pageRule, '缺少 [data-mobile-nav="phone-access"] 的页面级容器规则');
-  assert.match(pageRule[1], /position:\s*fixed/, '配置页必须是 fixed 页面级层');
-  assert.match(pageRule[1], /inset:\s*0/, '配置页必须铺满视口');
-  assert.match(pageRule[1], /width:\s*100%/, '配置页宽度必须是 100%');
-  assert.match(pageRule[1], /height:\s*100dvh/, '用 100dvh：手机地址栏收放时 100vh 会切掉底部按钮');
-  // 层级：高于抽屉（1200），与宿主模态层同档（1210）
-  assert.match(pageRule[1], /z-index:\s*1210\s*!important/, '配置页 z-index 必须是 1210（高于抽屉 1200）');
-
-  // 2) 「导出小卡片」的宽度约束必须排除配置页，否则全屏页被压窄
-  const exportRule = css.match(
-    /\[aria-modal="true"\][^{]*:not\(\[data-shortcut-modal="settings"\]\)[^{]*\{[^}]*max-width:\s*calc\(100vw - 32px\)/,
-  );
-  assert.ok(exportRule, '缺少「导出对话框不得溢出视口」的宽度约束规则');
-  assert.ok(
-    /\[aria-modal="true"\][^{]*:not\(\[data-shortcut-modal="settings"\]\):not\(\[data-mobile-nav="phone-access"\]\)/.test(css),
-    '导出小卡片的 max-width 约束必须显式排除配置页，否则全屏页被压成 100vw-32（真机复现过）',
-  );
-
-  // 3) 必须 portal 到 document.body —— 否则被困在抽屉的层叠上下文里（z-index 只对内有效）
-  assert.match(src, /createPortal|portal\(/, '配置页必须 portal，不能原地渲染在抽屉 DOM 内');
-  assert.match(src, /document\.body/, '配置页的 portal 容器必须是 document.body');
-  // portal 失败时要有降级，不能因为拿不到 react-dom 就让整个 slot 崩掉
-  assert.match(src, /createPortal === null \? node : createPortal/, 'createPortal 取不到时要降级为原地渲染，而不是抛错');
-
-  // 4) 抽屉的三条守卫都要豁免它（漏一条：点开配置页会被抽屉一起收走）
-  const overlay = readFileSync(new URL('../client/mobile/MobileNavOverlay.tsx', import.meta.url), 'utf8');
-  const guards = [...overlay.matchAll(/pageViewOwnsScreen\(\)/g)].length;
-  assert.ok(guards >= 3, `抽屉守卫要豁免配置页（Escape / 外部点击 / aria-modal 观察器），实测只接入了 ${guards} 处`);
+// 「手机访问」入口的**位置契约**（用户明确要求：像哨兵监控 / 用量分析那样
+// 出现在左侧栏顶部）。那两个是宿主 `sidebar.panellist` 的顶部面板行 ——
+// 渲染在 New Session 之下、工作区之上，**不是** footer 动作区（底部）。
+// 曾经注册在 sidebar.footer.action，于是入口一直显示在左下角；这条守住位置。
+test('手机访问入口必须注册为 sidebar.panellist 顶部面板行（不是 footer 底部）', () => {
+  const src = readFileSync(new URL('../client/index.jsx', import.meta.url), 'utf8');
   assert.match(
-    overlay,
-    /node\.querySelector\(PHONE_ACCESS_SELECTOR\)\s*!==\s*null/,
-    'aria-modal 观察器要同时查「新增节点自己」和「子树里含一个」——'
-    + '配置页 portal 进 [data-document-portal] wrapper 后，新增节点往往是那层 wrapper',
+    src,
+    /name:\s*'sidebar\.panellist'/,
+    '入口必须注册到 sidebar.panellist（顶部面板列表），否则会落在侧边栏底部',
+  );
+  assert.match(src, /POCKET_PANEL_ID/, '面板行需要稳定的 id 常量（同时用作 main 面板的 key）');
+
+  // 行的图标由宿主调 renderFactorySlot('sidebar.panel.icon') 取得，它内部再
+  // renderSlot('sidebar.panellist', …, { only: id }) —— 所以图标组件必须注册在
+  // sidebar.panellist 上，宿主才拿得到。
+  assert.match(
+    src,
+    /id:\s*POCKET_PANEL_ID/,
+    'panellist 行要以 POCKET_PANEL_ID 注册，宿主才会把图标渲染进该行',
+  );
+
+  // 关键：行被点击时宿主调 layout.selectPanel(id)，而 LayoutController.selectPanel
+  // 对未注册的 key 会**抛错**（layout.selectPanel: main panel "<id>" is not registered）。
+  // 因此必须同时往 keyed 的 main 槽位注册 { key: id } 的面板。
+  assert.match(src, /name:\s*'main'/, '必须同时注册 main 面板，否则点击面板行会抛 selectPanel 未注册');
+  assert.match(src, /key:\s*POCKET_PANEL_ID/, 'main 面板的 key 必须与 panellist 行的 id 一致');
+});
+
+// 旧形态（底部宽行）必须让位：否则顶部有了、底部还留一个，用户看到的就是
+// 「还在左下角」。判定不能靠 apply 时的 entriesOfSlot（宿主可能还没声明该槽位，
+// 会误判成"没有 panellist"），必须用运行时 DOM 事实。
+test('底部旧入口在顶部面板行出现后必须自行让位（否则同一功能出现两遍）', () => {
+  const src = readFileSync(new URL('../client/index.jsx', import.meta.url), 'utf8');
+  assert.match(
+    src,
+    /data-slot-item\]\[data-plugin=/,
+    '要用渲染器的 [data-slot-item][data-plugin="<模块id>"] 行根判断顶部行是否已渲染'
+    + '（PanelRow 自身没有稳定 data-* 标识，aria-label 会随语言变）',
+  );
+  assert.match(
+    src,
+    /if \(superseded\) return null/,
+    '顶部行存在时底部入口必须返回 null，不能只是隐藏',
+  );
+  // 反向：不能在 apply 时用 entriesOfSlot 一次性判定（加载顺序不保证）。
+  // 注释里会引用这个 API 说明「为什么不用」，所以先剥掉注释再匹配真正的代码。
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(
+    !/entriesOfSlot\(/.test(code),
+    '不要在 apply 时用 entriesOfSlot 判定 panellist 是否存在：'
+    + '该 API 只在宿主已声明槽位后返回非空，加载顺序不保证会误判',
   );
 });
 
