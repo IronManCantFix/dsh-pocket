@@ -47,7 +47,7 @@ __export(index_exports, {
   redactStatus: () => redactStatus
 });
 module.exports = __toCommonJS(index_exports);
-var import_react2 = require("react");
+var import_react3 = require("react");
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // client/api.js
@@ -208,6 +208,7 @@ var OVERLAY_SELECTOR = [
   '[role="tooltip"]',
   "[data-radix-popper-content-wrapper]"
 ].join(", ");
+var PHONE_ACCESS_SELECTOR = '[data-mobile-nav="phone-access"]';
 var MODAL_DIALOG_SELECTOR = '[aria-modal="true"]:not([data-dsh-sidebar-root])';
 function navTargetFor(target) {
   if (target == null || typeof target.closest !== "function") return null;
@@ -233,6 +234,9 @@ function useMobile() {
 }
 function findFrame() {
   return document.querySelector("[data-shell-overlay]")?.parentElement ?? null;
+}
+function pageViewOwnsScreen() {
+  return document.querySelector(PHONE_ACCESS_SELECTOR) !== null;
 }
 function MobileNavOverlay({ toggleSidebar, t }) {
   const mobile = useMobile();
@@ -274,7 +278,9 @@ function MobileNavOverlay({ toggleSidebar, t }) {
   (0, import_react.useEffect)(() => {
     if (!mobile || !open) return;
     const onKeyDown = (event) => {
-      if (event.key === "Escape" && document.querySelector(MODAL_DIALOG_SELECTOR) === null) toggleSidebar();
+      if (event.key !== "Escape") return;
+      if (pageViewOwnsScreen()) return;
+      if (document.querySelector(MODAL_DIALOG_SELECTOR) === null) toggleSidebar();
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
@@ -382,6 +388,7 @@ function MobileNavOverlay({ toggleSidebar, t }) {
   (0, import_react.useEffect)(() => {
     if (!mobile || !open) return;
     const onOutsideClick = (event) => {
+      if (pageViewOwnsScreen()) return;
       if (document.querySelector(MODAL_DIALOG_SELECTOR) !== null) return;
       const target = event.target;
       if (target === null) return;
@@ -399,10 +406,13 @@ function MobileNavOverlay({ toggleSidebar, t }) {
   (0, import_react.useEffect)(() => {
     if (!mobile || !open) return;
     const observer = new MutationObserver((mutations) => {
+      if (pageViewOwnsScreen()) return;
       for (const m of mutations) {
         let hit = false;
         m.addedNodes.forEach((node) => {
           if (!(node instanceof Element)) return;
+          if (node.matches(PHONE_ACCESS_SELECTOR)) return;
+          if (node.querySelector(PHONE_ACCESS_SELECTOR) !== null) return;
           if (node.matches('[aria-modal="true"]') && !node.hasAttribute("data-dsh-sidebar-root")) hit = true;
           else if (node.querySelector(MODAL_DIALOG_SELECTOR) !== null) hit = true;
         });
@@ -461,6 +471,149 @@ function MobileDrawerFooter({ useSessions, downloadSessionLog, toggleSidebar, t 
     },
     DownloadIcon ? /* @__PURE__ */ React.createElement(DownloadIcon, { size: 14 }) : "\u2B07",
     /* @__PURE__ */ React.createElement("span", null, t("sessionLog"))
+  ));
+}
+
+// client/mobile/MobilePhoneAccess.tsx
+var import_react2 = require("react");
+var createPortal = (() => {
+  try {
+    const mod = typeof require === "function" ? require("react-dom") : null;
+    const fn = mod?.createPortal;
+    return typeof fn === "function" ? fn : null;
+  } catch {
+    return null;
+  }
+})();
+var MOBILE_QUERY2 = "(max-width: 1023px)";
+function portal(node, container) {
+  return createPortal === null ? node : createPortal(node, container);
+}
+function useMobile2() {
+  const [mobile, setMobile] = (0, import_react2.useState)(() => window.matchMedia(MOBILE_QUERY2).matches);
+  (0, import_react2.useEffect)(() => {
+    const query = window.matchMedia(MOBILE_QUERY2);
+    const onChange = (event) => setMobile(event.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return mobile;
+}
+var TOP_STRIP_SELECTOR = '[class$="_topStrip"], [class$="_logoRow"]';
+function MobilePhoneAccess({ renderSettings, toggleSidebar, t }) {
+  const mobile = useMobile2();
+  const [open, setOpen] = (0, import_react2.useState)(false);
+  const [host, setHost] = (0, import_react2.useState)(null);
+  const restoreFocus = (0, import_react2.useRef)(null);
+  (0, import_react2.useEffect)(() => {
+    if (!mobile) setOpen(false);
+  }, [mobile]);
+  (0, import_react2.useEffect)(() => {
+    if (!mobile) return () => {
+    };
+    let cancelled = false;
+    let container = null;
+    let strip = null;
+    const detach = () => {
+      container?.remove();
+      container = null;
+      strip = null;
+      setHost(null);
+    };
+    const attach = () => {
+      if (cancelled) return;
+      const frame = document.querySelector('[data-mobile-nav="frame"]');
+      if (frame === null) {
+        detach();
+        return;
+      }
+      const next = frame.querySelector(TOP_STRIP_SELECTOR);
+      if (next === null) {
+        detach();
+        return;
+      }
+      if (container !== null && strip === next && next.contains(container)) return;
+      detach();
+      strip = next;
+      container = document.createElement("div");
+      container.setAttribute("data-mobile-nav", "menu");
+      next.appendChild(container);
+      setHost(container);
+    };
+    attach();
+    const observer = new MutationObserver(attach);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+      detach();
+    };
+  }, [mobile]);
+  const close = (0, import_react2.useCallback)(() => setOpen(false), []);
+  (0, import_react2.useEffect)(() => {
+    if (!open) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [open]);
+  (0, import_react2.useEffect)(() => {
+    if (!open) return;
+    restoreFocus.current = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      const target = restoreFocus.current;
+      try {
+        target?.focus?.();
+      } catch {
+      }
+    };
+  }, [open]);
+  const label = t("phoneAccess");
+  const openPage = () => {
+    setOpen(true);
+    toggleSidebar();
+  };
+  const entry = /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      type: "button",
+      "data-mobile-nav": "phone-access-entry",
+      "aria-label": label,
+      title: label,
+      onClick: openPage
+    },
+    PanelLeftIcon ? /* @__PURE__ */ React.createElement(PanelLeftIcon, { size: 16 }) : "\u{1F4F1}"
+  );
+  if (!mobile) return null;
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, host !== null && portal(entry, host), open && portal(
+    /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        "data-mobile-nav": "phone-access",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": label
+      },
+      /* @__PURE__ */ React.createElement("header", { "data-mobile-nav": "phone-access-bar" }, /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          type: "button",
+          "data-mobile-nav": "phone-access-close",
+          "aria-label": t("phoneAccessBack"),
+          title: t("phoneAccessBack"),
+          autoFocus: true,
+          onClick: close
+        },
+        /* @__PURE__ */ React.createElement("span", { "aria-hidden": "true" }, "\u2039"),
+        /* @__PURE__ */ React.createElement("span", null, t("phoneAccessBack"))
+      ), /* @__PURE__ */ React.createElement("strong", null, label), /* @__PURE__ */ React.createElement("span", { "data-mobile-nav": "phone-access-spacer", "aria-hidden": "true" })),
+      /* @__PURE__ */ React.createElement("div", { "data-mobile-nav": "phone-access-body" }, renderSettings())
+    ),
+    document.body
   ));
 }
 
@@ -761,20 +914,28 @@ var MOBILE_CSS = `
 
   /* Portaled popovers must paint ABOVE the drawer.
      DSH's popover primitives render into <body> on one fixed layer:
-       Menu.tsx:572   createPortal(list, document.body)      -> role="menu", z 1100
-       Tooltip.tsx:270 createPortal(content, document.body)  -> role="tooltip" [data-portal], z 1100
-       Toast.tsx:75   createPortal(<div role="alert">)        -> role="alert", z 1100
+       Menu.tsx:683    createPortal(list, document.body)     -> role="menu", z 1100
+       Tooltip.tsx:279 createPortal(content, document.body)  -> role="tooltip" [data-portal], z 1100
+       Toast.tsx:75    createPortal(<div role="alert">)      -> role="alert", z 1100
      The drawer above is 1200, so every menu opened from a drawer control is
      painted UNDER it: the sidebar \u300C\u66F4\u591A\u300D menu is fully covered, a session
      row's kebab only shows the sliver past the drawer edge.
      Lift the body-level popover layer above the drawer: 1220 clears every DSH
      portal layer (menu/tooltip/toast 1100) and still sits far below the
-     viewport-level banners/toasts (z 9999). */
+     viewport-level banners/toasts (z 9999).
+
+     \u26A0\uFE0F 0.2.3-alpha.4 \u8D77\u5FC5\u987B\u540C\u65F6\u5339\u914D wrapper \u5185\u5C42\uFF0C\u89C1\u4E0B\u9762 useDocumentPortal \u7684\u8BF4\u660E\uFF1A
+     body > X \u53EA\u5BF9\u65E7\u5BBF\u4E3B\u6210\u7ACB\uFF0C\u65B0\u5BBF\u4E3B\u91CC X \u662F [data-document-portal] \u7684\u5B50\u5143\u7D20\u3002 */
   body > [role="menu"],
   body > [role="listbox"],
   body > [role="tooltip"],
   body > [data-portal],
-  body > [role="alert"] {
+  body > [role="alert"],
+  body > [data-document-portal] > [role="menu"],
+  body > [data-document-portal] > [role="listbox"],
+  body > [data-document-portal] > [role="tooltip"],
+  body > [data-document-portal] > [data-portal],
+  body > [data-document-portal] > [role="alert"] {
     z-index: 1220 !important;
   }
 
@@ -786,9 +947,32 @@ var MOBILE_CSS = `
      presentation root holding a modal dialog, plus the dialog roots portaled
      on their own (PlatformOverlay is <div role="dialog" aria-modal="true">
      itself, at z 1001). Popovers opened from inside such a sheet stay one
-     step higher (1220) so a dropdown still clears the sheet that owns it. */
+     step higher (1220) so a dropdown still clears the sheet that owns it.
+
+     \u26A0\uFE0F \u5931\u6548\u6839\u56E0\uFF080.2.3-alpha.4\uFF0C\u5DF2\u5B9E\u8BC1\uFF09\uFF1A0.2.3-alpha.4 \u7ED9\u6240\u6709 document portal
+     \u52A0\u4E86\u4E00\u5C42 wrapper\u3002dsh-client-ui-renderer/src/client/document-portal.tsx\uFF1A
+       const wrapper = doc.createElement('div')
+       wrapper.setAttribute('data-document-portal', '')
+       wrapper.style.display = 'contents'
+       ...
+       if (!layer.isConnected) doc.body.append(layer)
+     \u5B83\u7684\u6587\u6863\u6CE8\u91CA\u539F\u6587\uFF1A
+       \u300CIts [data-document-portal] wrapper is a direct body child, so
+         document-wide rules for body children address the wrapper's children
+         instead.\u300D
+     \u4E5F\u5C31\u662F\u8BF4\u65B0\u5BBF\u4E3B\u4E0B\u771F\u5B9E DOM \u662F
+       body > div[data-document-portal] > div.xxx_overlay[role="presentation"]
+                                       > div.xxx_panel[role="dialog"][aria-modal]
+     overlay \u4E0D\u518D\u662F body \u7684\u76F4\u63A5\u5B50\u5143\u7D20\uFF0C\u4E8E\u662F body > [role="presentation"]:has(...)
+     \u5728 0.2.3-alpha.4 \u4E0B\u547D\u4E2D\u6570\u4E3A 0\uFF08\u771F\u5B9E Chromium 158 \u5B9E\u6D4B n=0\uFF09\u3002\u6A21\u6001\u5C42\u62FF\u4E0D\u5230
+     1210\uFF0C\u9000\u56DE\u5B98\u65B9\u9ED8\u8BA4 1000\uFF1B\u62BD\u5C49\u5217\u662F 1200 \u2192 1000 < 1200\uFF0C\u62BD\u5C49\u76D6\u4F4F\u6A21\u6001\u5C42\uFF0C
+     \u8FD9\u5C31\u662F\u300C\u70B9\u51FB\u5DE6\u4FA7\u5F39\u7A97\u6324\u5728\u5DE6\u4FA7\u680F\u90A3\u8FB9\u300D\u7684\u76F4\u63A5\u6210\u56E0\u3002
+     \u4FEE\u6CD5\uFF1A\u628A wrapper \u5185\u5C42\u4E00\u8D77\u5217\u8FDB\u9009\u62E9\u5668\u7EC4\u3002wrapper \u662F display:contents\uFF0C\u4E0D\u4EA7\u751F
+     \u76D2\uFF0C\u5C42\u7EA7\u4E0D\u53D7\u5F71\u54CD\uFF1B\u4E24\u5957\u9009\u62E9\u5668\u5E76\u5B58\u53EF\u540C\u65F6\u517C\u5BB9\u65B0\u65E7\u5BBF\u4E3B\uFF08\u65E7\u5BBF\u4E3B\u6CA1\u6709 wrapper\uFF09\u3002 */
   body > [role="presentation"]:has([aria-modal="true"]),
-  body > [role="dialog"][aria-modal="true"] {
+  body > [role="dialog"][aria-modal="true"],
+  body > [data-document-portal] > [role="presentation"]:has([aria-modal="true"]),
+  body > [data-document-portal] > [role="dialog"][aria-modal="true"] {
     z-index: 1210 !important;
   }
 
@@ -861,6 +1045,145 @@ var MOBILE_CSS = `
     content: '';
     position: absolute;
     inset: -6px;
+  }
+
+  /* ---------- \u62BD\u5C49\u9876\u90E8\u83DC\u5355\uFF1A\u300C\u624B\u673A\u8BBF\u95EE\u300D\u5165\u53E3 ----------
+     \u5165\u53E3\u7531 MobilePhoneAccess \u8FD0\u884C\u65F6 append \u8FDB _topStrip / _logoRow\uFF08\u8FD9\u4E24\u4E2A\u6A2A\u6761
+     \u5728 DSH 0.2.3-alpha.4 \u6CA1\u6709\u5BF9\u5916\u63D2\u69FD\uFF09\u3002\u5F62\u6001\u523B\u610F\u4E0E\u540C\u4E00\u884C\u7684
+     [data-sidebar-toggle] \u5BF9\u9F50\uFF1A36\xD736 \u5706\u5F62\u3001\u7EAF\u56FE\u6807\u3001hover \u8D70\u5B98\u65B9 token \u2014\u2014
+     \u4E24\u8005\u5E76\u6392\u65F6\u8BFB\u8D77\u6765\u662F\u540C\u4E00\u7EC4"\u9876\u90E8\u83DC\u5355"\uFF0C\u800C\u4E0D\u662F\u4E00\u4E2A\u5916\u6302\u63A7\u4EF6\u3002
+
+     \u6CE8\u610F**\u4E0D\u8981**\u7ED9\u5BB9\u5668\u52A0 margin-left:auto\uFF1A_topStrip \u662F justify-content:flex-end\uFF0C
+     \u5BB9\u5668\u7D27\u8DDF toggle \u81EA\u7136\u5C31\u9760\u53F3\uFF1B\u52A0\u4E86 auto \u53CD\u800C\u5728 _logoRow\uFF08\u5DE6\u54C1\u724C\u53F3\u6309\u94AE\uFF09\u91CC
+     \u628A\u5165\u53E3\u63A8\u5230\u6700\u5DE6\uFF0C\u4E0E toggle \u5206\u5C45\u4E24\u7AEF\u3002 */
+  [data-mobile-nav="menu"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  [data-mobile-nav="phone-access-entry"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--dsw-alias-label-secondary, inherit);
+    cursor: pointer;
+    position: relative;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-mobile-nav="phone-access-entry"]:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
+  }
+  [data-mobile-nav="phone-access-entry"]:focus-visible {
+    outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
+    outline-offset: 1px;
+  }
+  /* \u89C6\u89C9 36px\u3001\u89E6\u63A7\u70ED\u533A 44px\uFF1A\u900F\u660E ::before \u6491\u5F00\u547D\u4E2D\u533A\u57DF\uFF0C\u4E0D\u6539\u5E03\u5C40\u76D2\u3002 */
+  [data-mobile-nav="phone-access-entry"]::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+  }
+  /* \u7A84\u5C4F\u62BD\u5C49\u9876\u680F\u5DF2\u538B\u5230 40px\uFF08\u89C1\u4E0A\u9762\u7684 _logoRow/_topStrip \u6536\u7D27\u89C4\u5219\uFF09\uFF0C36px \u7684
+     \u6309\u94AE\u518D\u53E0 margin \u4F1A\u628A\u6A2A\u6761\u6491\u9AD8\uFF1B\u8FD9\u91CC\u53EA\u4FDD\u7559\u5782\u76F4\u5C45\u4E2D\uFF0C\u4E0D\u518D\u989D\u5916\u7559\u8FB9\u3002 */
+  [data-mobile-nav="frame"] [class*="_sidebarCol"] [data-mobile-nav="menu"] {
+    margin: 0;
+  }
+
+  /* ---------- \u300C\u624B\u673A\u8BBF\u95EE\u300D\u5168\u5C4F\u914D\u7F6E\u9875 ----------
+     \u5B83\u662F\u9875\u9762\u7EA7\u89C6\u56FE\uFF08portal \u5230 document.body\uFF09\uFF0C\u4E0D\u662F\u684C\u9762\u90A3\u79CD\u5C45\u4E2D\u5361\u7247\u3002\u5C42\u7EA7
+     \u53D6 1210\uFF1A\u4E0E\u5BBF\u4E3B\u6A21\u6001\u5C42\u540C\u6863\u3001\u9AD8\u4E8E\u62BD\u5C49\uFF081200\uFF09\uFF0C\u4F4E\u4E8E\u83DC\u5355\u5C42\uFF081220\uFF09\u2014\u2014
+     \u914D\u7F6E\u9875\u91CC\u6253\u5F00\u7684\u4E0B\u62C9\u83DC\u5355\u4ECD\u7136\u8981\u80FD\u76D6\u4F4F\u5B83\uFF0C\u800C\u5B83\u81EA\u5DF1\u5FC5\u987B\u76D6\u4F4F\u62BD\u5C49\u3002
+
+     \u7528 100dvh \u800C\u4E0D\u662F 100vh\uFF1A\u624B\u673A\u6D4F\u89C8\u5668\u5730\u5740\u680F\u6536\u653E\u4F1A\u6539 vh\uFF0Cdvh \u8DDF\u7740\u5B9E\u9645\u53EF\u89C6\u533A
+     \u8D70\uFF0C\u5E95\u90E8\u7684"\u6062\u590D\u51FA\u5382\u8BBE\u7F6E"\u6309\u94AE\u4E0D\u4F1A\u88AB\u5730\u5740\u680F\u5207\u6389\u3002 */
+  [data-mobile-nav="phone-access"] {
+    position: fixed;
+    inset: 0;
+    /* \u4E0E\u4E0A\u9762\u90A3\u6761\u901A\u7528\u6A21\u6001\u5C42\u89C4\u5219\u540C\u503C\uFF081210\uFF09\uFF0C\u8FD9\u91CC\u663E\u5F0F !important \u662F**\u6545\u610F\u7684**\uFF1A
+       \u914D\u7F6E\u9875\u662F body \u7684\u76F4\u63A5\u5B50\u5143\u7D20\u4E14\u5E26 role=dialog/aria-modal\uFF0C\u4F1A\u88AB\u901A\u7528\u89C4\u5219
+       body > [role="dialog"][aria-modal="true"] \u4E00\u5E76\u547D\u4E2D\u3002\u4E24\u5904\u5FC5\u987B\u540C\u503C \u2014\u2014
+       \u4EFB\u4F55\u4E00\u8FB9\u5355\u72EC\u8C03\u90FD\u4F1A\u8BA9\u914D\u7F6E\u9875\u4E0E\u5176\u5B83\u6A21\u6001\u4E92\u76F8\u76D6\u4F4F\u3002 */
+    z-index: 1210 !important;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100dvh;
+    background: var(--dsw-alias-bg-base, #fff);
+    color: var(--dsw-alias-label-primary, inherit);
+    /* \u5B89\u5168\u533A\uFF1A\u9876\u90E8\u8BA9\u5F00\u5218\u6D77/\u72B6\u6001\u680F\uFF0C\u5E95\u90E8\u8BA9\u5F00\u624B\u52BF\u6761\u3002 */
+    padding-top: var(--dsh-safe-area-top, env(safe-area-inset-top, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* \u9876\u90E8\u6807\u9898\u680F\u4E0E\u804A\u5929\u5934\u90E8\u540C\u9AD8\uFF0840px + \u5B89\u5168\u533A\uFF09\uFF0C\u5DE6\u4E2D\u53F3\u4E09\u6BB5\uFF1A\u8FD4\u56DE / \u6807\u9898 / \u5360\u4F4D\u3002 */
+  [data-mobile-nav="phone-access-bar"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: none;
+    height: 48px;
+    box-sizing: border-box;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
+  }
+  [data-mobile-nav="phone-access-bar"] > strong {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  [data-mobile-nav="phone-access-close"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    height: 36px;
+    padding: 0 10px 0 6px;
+    border: none;
+    border-radius: 18px;
+    background: transparent;
+    color: var(--dsw-alias-state-business-primary, #4f6ef7);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-mobile-nav="phone-access-close"]:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
+  }
+  [data-mobile-nav="phone-access-close"]:focus-visible {
+    outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
+    outline-offset: 1px;
+  }
+  /* \u4E0E\u8FD4\u56DE\u952E\u7B49\u5BBD\u7684\u5360\u4F4D\uFF0C\u6807\u9898\u624D\u662F\u771F\u5C45\u4E2D\u800C\u4E0D\u662F\u88AB\u5DE6\u4FA7\u952E\u6324\u504F\u3002 */
+  [data-mobile-nav="phone-access-spacer"] {
+    flex: none;
+    width: 62px;
+  }
+  /* \u6B63\u6587\uFF1A\u552F\u4E00\u6EDA\u52A8\u5BB9\u5668\u3002overscroll-behavior:contain \u963B\u6B62\u6ED1\u5230\u5E95\u540E\u628A\u6EDA\u52A8\u4F20\u7ED9
+     \u5E95\u5C42\u4F1A\u8BDD\u5217\u8868\uFF08\u79FB\u52A8\u7AEF\u4E32\u6EDA\u662F\u6700\u5BB9\u6613\u88AB\u5F53\u6210"\u9875\u9762\u574F\u4E86"\u7684\u7EC6\u8282\uFF09\u3002 */
+  [data-mobile-nav="phone-access-body"] {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px 16px 24px;
+    box-sizing: border-box;
   }
 
   /* DSH 0.2.2 \u7684\u5F00\u62BD\u5C49\u6309\u94AE\u5EA7\uFF08leadingSeat\uFF09\u662F AppFrame \u5185\u7684 position:absolute\uFF1A
@@ -1220,17 +1543,34 @@ var MOBILE_CSS = `
   }
 
   /* --- Settings dialog on mobile ---
-     Desktop: 800px two-column flex (188px nav + content). Mobile: a
+     Desktop: 800px two-column grid (212px nav rail + content). Mobile: a
      near-full-width sheet \u2014 nav tabs wrap into rows on top, option rows
-     stay horizontal (title+description left, control right). Structural
-     selectors are scoped to the unique aria-modal dialog; every
-     settings-specific rule is gated with
-     :has(> :first-child > :last-child > button) \u2014 the settings nav tab
-     list holds <button> tabs, so the transient export dialog (the same
-     primitives Modal, header(title+close)+description+body) keeps its
-     official centered card layout. Requires :has() support
-     (Chromium 105+, 2022). */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) {
+     stay horizontal (title+description left, control right).
+
+     \u26A0\uFE0F \u5224\u5B9A\u951A\u70B9\u5728 0.2.3-alpha.4 \u6362\u8FC7\u4E00\u6B21\uFF08\u5DF2\u5B9E\u8BC1\uFF09\u3002\u65E7\u5199\u6CD5\u9760\u4F4D\u7F6E\u94FE\u8BC6\u522B\u8BBE\u7F6E\u9762\u677F\uFF1A
+       [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"]))
+     \u5B83\u7684\u63A8\u5BFC\u524D\u63D0\u662F\u300Cpanel \u7684 :first-child \u662F\u5BFC\u822A\u680F\u3001:last-child \u91CC\u6709 <button> \u9009\u9879\u5361\u300D\u3002
+     0.2.3-alpha.4 \u7684 SettingsPanel\uFF08dsh-client-ui-settings-general/src/client/
+     SettingsRoot.tsx:78-111\uFF09\u76F4\u63A5\u5B50\u5143\u7D20\u987A\u5E8F\u662F\uFF1A
+       0 div.navTitle   (settings.header slot\uFF0C\u7EAF\u6587\u672C\u53F6\u5B50\uFF0C\u6CA1\u6709\u5B50\u5143\u7D20)
+       1 nav.nav        (> div.navList > button.navCell...)
+       2 div.header     (> div.actions + button.close)
+       3 div.options    (settings.section.view)
+     \u4E8E\u662F > :first-child = navTitle\uFF0C> :first-child > :last-child = **null**
+     \uFF08navTitle \u662F\u7EAF\u6587\u672C\u53F6\u5B50\uFF09\u2192 > :first-child > :last-child > button \u6052\u4E3A\u5047\uFF0C
+     \u6574\u6BB5\u79FB\u52A8\u7AEF\u8BBE\u7F6E\u9762\u677F\u89C4\u5219\u5168\u90E8\u843D\u7A7A\uFF0C\u9762\u677F\u9000\u56DE\u684C\u9762 824px \u4E24\u680F\u5E03\u5C40 \u2014\u2014 \u5728 390px
+     \u89C6\u53E3\u4E0B\u6B63\u662F\u300C\u6324\u5728\u5DE6\u4FA7\u680F\u90A3\u8FB9\u300D\u3002\u771F\u5B9E Chromium 158 \u5B9E\u6D4B\u8BE5\u94FE\u547D\u4E2D\u6570 = 0\u3002
+
+     \u65B0\u951A\u70B9\u7528\u5B98\u65B9**\u663E\u5F0F\u5C5E\u6027** data-shortcut-modal="settings"\uFF08SettingsRoot.tsx:74
+     \u786C\u7F16\u7801\uFF0C\u4E0D\u662F CSS-modules \u54C8\u5E0C\uFF0C\u8DE8\u6784\u5EFA\u7A33\u5B9A\uFF09\uFF0C\u4E0D\u518D\u4F9D\u8D56\u5B50\u5143\u7D20\u987A\u5E8F\u3002
+     \u540C\u65F6\u5B83\u5929\u7136\u6392\u9664\u4E86\u5BFC\u51FA\u5BF9\u8BDD\u6846\uFF08\u540C\u4E00\u4E2A Modal \u539F\u8BED\uFF0CshortcutModal \u4E3A\u7A7A\uFF09\u2014\u2014
+     \u65E7\u4EE3\u7801\u7528 :not(:has(> :first-child > :last-child > button)) \u505A\u7684\u4E8B\uFF0C\u73B0\u5728\u7531
+     \u951A\u70B9\u672C\u8EAB\u5B8C\u6210\uFF0C\u5224\u5B9A\u66F4\u7A84\u4E5F\u66F4\u51C6\u3002
+
+     \u4E0B\u9762\u51E1\u662F\u539F\u300Cpanel > :first-child\u300D= navTitle\u3001\u539F\u300Cpanel > :last-child\u300D= options
+     \u7684\u4F4D\u7F6E\u94FE\uFF0C\u4E00\u5F8B\u6362\u6210 > nav\uFF08\u5BFC\u822A\uFF09\u3001> :nth-child(3)\uFF08header\uFF09\u3001> :last-child
+     \uFF08options\uFF09\u8FD9\u4E9B\u5728 0.2.3-alpha.4 \u4E0B\u5B9E\u6D4B\u6210\u7ACB\u7684\u76F4\u63A5\u5B50\u5173\u7CFB\uFF1BCSS \u89E3\u6790\u5668\u5B9E\u6D4B\u5168\u90E8\u4FDD\u7559\u3002 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] {
     position: absolute !important;
     left: 8px !important;
     /* Fixed top (no translateY): a transform on the panel combined with the
@@ -1252,34 +1592,39 @@ var MOBILE_CSS = `
   }
   /* The settings sheet's dimmed mask fades in with the panel (the mask is
      the first child of the overlay that directly contains the sheet). */
-  :has(> [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"]))) > :first-child {
+  :has(> [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"]) > :first-child {
     animation: dsh-mobile-nav-fade .18s var(--ds-ease-out, ease-in-out);
   }
   @media (prefers-reduced-motion: reduce) {
-    [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])),
-    :has(> [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"]))) > :first-child {
+    [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"],
+    :has(> [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"]) > :first-child {
       animation: none !important;
     }
   }
   /* The export dialog (not the settings sheet or 0.2.2's sidebar drawer) must
-     never overflow the viewport: the official centered card can be wider than 390px. */
-  [aria-modal="true"]:not([data-dsh-sidebar-root]):not(:has(> :first-child > :last-child > button)) {
+     never overflow the viewport: the official centered card can be wider than 390px.
+     Kept as a :not() on the stable anchor so it needs no positional chain.
+
+     \u26A0\uFE0F \u5FC5\u987B\u518D\u6392\u9664\u672C\u63D2\u4EF6\u81EA\u5DF1\u7684**\u9875\u9762\u7EA7**\u6D6E\u5C42\uFF08\u624B\u673A\u8BBF\u95EE\u914D\u7F6E\u9875\uFF09\uFF1A\u5B83\u540C\u6837\u5E26
+     role="dialog"/aria-modal="true"\uFF08\u90A3\u662F\u5B83\u7684\u65E0\u969C\u788D\u8BED\u4E49\uFF0C\u4E0D\u8BE5\u4E3A\u4E86\u7ED5\u5F00\u8FD9\u6761
+     \u6837\u5F0F\u800C\u6458\u6389\uFF09\uFF0C\u4F1A\u88AB\u8FD9\u6761 max-width \u547D\u4E2D \u2192 \u94FA\u6EE1\u89C6\u53E3\u7684\u5168\u5C4F\u9875\u88AB\u538B\u6210
+     100vw-32\uFF0C\u5DE6\u53F3\u5404\u9732\u51FA 16px \u7684\u5E95\u5C42\u754C\u9762\u3002\u9875\u9762\u7EA7\u89C6\u56FE\u7684\u5BBD\u5EA6\u7531\u5B83\u81EA\u5DF1\u7684
+     \u89C4\u5219\uFF08width:100%\uFF09\u51B3\u5B9A\uFF0C\u8FD9\u91CC\u53EA\u9488\u5BF9\u300C\u5C45\u4E2D\u5C0F\u5361\u7247\u300D\u8FD9\u4E00\u7C7B\u3002 */
+  [aria-modal="true"]:not([data-dsh-sidebar-root]):not([data-shortcut-modal="settings"]):not([data-mobile-nav="phone-access"]) {
     max-width: calc(100vw - 32px) !important;
   }
   /* Nav bar: hide the "Settings" caption (redundant on a full-width sheet)
      and wrap the tab list so every tab is visible \u2014 a horizontal scroll cut
-     the last tab ("Plugins") off with no affordance to scroll. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child {
+     the last tab ("Plugins") off with no affordance to scroll.
+     panel > nav \u662F\u5BFC\u822A\u680F\u672C\u8EAB\uFF080.2.3-alpha.4 \u5B9E\u6D4B\u76F4\u63A5\u5B50\u5143\u7D20\uFF09\u3002 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav {
     width: 100% !important;
     flex-direction: row !important;
     align-items: center !important;
     gap: 6px !important;
     padding: 10px 12px 8px !important;
   }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :first-child {
-    display: none !important;
-  }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :last-child {
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav > :first-child {
     flex-direction: row !important;
     flex-wrap: wrap !important;
     width: 100% !important;
@@ -1290,18 +1635,19 @@ var MOBILE_CSS = `
      instead of clustering right with a dead zone on the left. The toolbar
      children carry official auto-margins that would defeat space-between,
      so neutralize them. The close button gets a round tappable base so it
-     reads as its own control, not part of the outline button. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :first-child {
+     reads as its own control, not part of the outline button.
+     panel > :nth-child(3) \u662F div.header\uFF08actions + close\uFF09\u3002 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :nth-child(3) {
     justify-content: space-between !important;
     align-items: center !important;
     padding: 0 12px !important;
     min-height: 40px !important;
   }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :first-child > * {
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :nth-child(3) > * {
     margin-left: 0 !important;
     margin-right: 0 !important;
   }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :first-child > :last-child {
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :nth-child(3) > :last-child {
     width: 32px !important;
     height: 32px !important;
     border-radius: 50% !important;
@@ -1327,12 +1673,11 @@ var MOBILE_CSS = `
     min-height: 0 !important;
   }
   /* Content: the options scroll area gets bottom breathing room so the last
-     row never sits flush against the sheet's rounded corner. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child {
+     row never sits flush against the sheet's rounded corner.
+     panel > :last-child \u662F div.options\uFF080.2.3-alpha.4 \u5B9E\u6D4B\uFF09\u3002 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :last-child {
     flex: 1 1 auto !important;
     min-height: 0 !important;
-  }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :last-child {
     padding: 0 12px 24px !important;
   }
 
@@ -1498,8 +1843,8 @@ var MOBILE_CSS = `
      compact the nav tabs into an even wrap. */
 
   /* Nav tabs: a stable 3-per-row grid (two clean rows instead of a ragged
-     wrap) with tighter cells. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :last-child {
+     wrap) with tighter cells. \u76EE\u6807 = panel > nav > navList\u3002 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav > :first-child {
     display: grid !important;
     grid-template-columns: repeat(3, 1fr) !important;
     gap: 6px !important;
@@ -1589,16 +1934,21 @@ var MOBILE_CSS = `
      persisted, draggable position. On phones the pet is scaled down so
      it does not dominate the screen; the plugin's own drag + persist
      still work (the position itself is left alone \u2014 the mobile default
-     position is seeded via the pet API to just above the composer). */
+     position is seeded via the pet API to just above the composer).
 
-  body > [class$="_float"]:has([class$="_sprite"][role="button"]) {
+     \u4E0E\u4E0A\u9762 z-index \u6BB5\u540C\u4E00\u4E2A 0.2.3-alpha.4 \u539F\u56E0\uFF1Apet \u82E5\u6539\u7528 useDocumentPortal
+     \u6302\u8F7D\uFF0C\u5B83\u7684\u6839\u5C31\u4F1A\u843D\u8FDB [data-document-portal] wrapper \u91CC\uFF0Cbody > X \u843D\u7A7A\u3002
+     \u4E24\u5957\u5199\u6CD5\u5E76\u5B58\uFF0C\u65B0\u65E7\u5BBF\u4E3B\u90FD\u547D\u4E2D\u3002 */
+  body > [class$="_float"]:has([class$="_sprite"][role="button"]),
+  body > [data-document-portal] > [class$="_float"]:has([class$="_sprite"][role="button"]) {
     transform: scale(.66);
     transform-origin: bottom right;
   }
   /* While a modal dialog (settings sheet / export) owns the screen the pet
      floats ABOVE it and covers the dialog content; modal semantics say the
      background is inert, so hide the pet for the modal's lifetime. */
-  body:has([aria-modal="true"]) > [class$="_float"]:has([class$="_sprite"][role="button"]) {
+  body:has([aria-modal="true"]) > [class$="_float"]:has([class$="_sprite"][role="button"]),
+  body:has([aria-modal="true"]) > [data-document-portal] > [class$="_float"]:has([class$="_sprite"][role="button"]) {
     display: none !important;
   }
 
@@ -1715,7 +2065,7 @@ var MOBILE_CSS = `
   /* 320px-class screens: the settings nav tabs (3 columns) squeeze the
      labels; drop to 2 columns so every tab stays legible. */
   @media (max-width: 359px) {
-    [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :last-child {
+    [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav > :first-child {
       grid-template-columns: repeat(2, 1fr) !important;
     }
   }
@@ -1735,7 +2085,6 @@ var MOBILE_CSS = `
     }
   }
 }
-
 /* ---------- desktop: the mobile controls must never appear ---------- */
 
 @media (min-width: 1024px) {
@@ -1745,7 +2094,14 @@ var MOBILE_CSS = `
   [data-mobile-nav="backdrop"],
   [data-mobile-nav="session-log"],
   [data-mobile-nav="explorer"],
+  [data-mobile-nav="menu"],
+  [data-mobile-nav="phone-access-entry"],
   [data-mobile-nav="drawer-actions"] {
+    display: none !important;
+  }
+  /* \u5168\u5C4F\u914D\u7F6E\u9875\u5728\u5BBD\u5C4F\u4E0B\u8BA9\u4F4D\u7ED9 index.jsx \u7684\u5C45\u4E2D\u5361\u7247\u5BF9\u8BDD\u6846\uFF1A\u540C\u4E00\u4EFD\u8BBE\u7F6E\u5185\u5BB9\u4E0D\u80FD
+     \u540C\u65F6\u51FA\u73B0\u4E24\u904D\uFF08\u5BBD\u5C4F\u7528\u6237\u4F1A\u770B\u5230\u5361\u7247\u4E0A\u53C8\u53E0\u4E00\u5C42\u5168\u5C4F\u9875\uFF09\u3002 */
+  [data-mobile-nav="phone-access"] {
     display: none !important;
   }
 }
@@ -1863,14 +2219,20 @@ var zh = {
   "close": "\u6536\u8D77\u76EE\u5F55",
   "backdrop": "\u70B9\u51FB\u5173\u95ED\u76EE\u5F55",
   "sessionLog": "\u5BFC\u51FA\u4F1A\u8BDD\u65E5\u5FD7",
-  "files": "\u6587\u4EF6\u6D4F\u89C8"
+  "files": "\u6587\u4EF6\u6D4F\u89C8",
+  // 「手机访问」入口的可见文字。抽屉顶部那颗是纯图标按钮，文字只进 aria-label
+  // 与全屏配置页的标题栏，所以这里给的是名词短语而不是动作短语。
+  "phoneAccess": "\u624B\u673A\u8BBF\u95EE",
+  "phoneAccessBack": "\u8FD4\u56DE"
 };
 var en = {
   "open": "Open directory",
   "close": "Close directory",
   "backdrop": "Click to close directory",
   "sessionLog": "Session log",
-  "files": "Files"
+  "files": "Files",
+  "phoneAccess": "Phone access",
+  "phoneAccessBack": "Back"
 };
 
 // client/mobile/mobile-apply.tsx
@@ -1885,7 +2247,7 @@ function rafBatch(run) {
     });
   };
 }
-function mobileApply(ctx) {
+function mobileApply(ctx, phoneAccess = {}) {
   const urlValue = new URL(window.location.href).searchParams.get("dsh-layout") ?? "";
   const narrowMQ = window.matchMedia("(max-width: 1023px)");
   const stored = persistLayoutFromUrl(urlValue);
@@ -2181,6 +2543,16 @@ function mobileApply(ctx) {
       toggleSidebar: () => ctx.layout.toggleSidebar()
     })
   }, MobileDrawerFooter));
+  ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+    name: "shell.overlay",
+    id: "mobile-phone-access",
+    order: 20,
+    locale: NS,
+    inject: () => ({
+      renderSettings: () => phoneAccess.render?.() ?? null,
+      toggleSidebar: () => ctx.layout.toggleSidebar()
+    })
+  }, MobilePhoneAccess));
 }
 
 // client/pocket-locales.js
@@ -2553,28 +2925,28 @@ function applyMobileRightbarSetting(enabled) {
   window.dispatchEvent(new CustomEvent(MOBILE_RIGHTBAR_EVENT, { detail: { enabled: on } }));
 }
 function PocketSettingsTab({ rpcCall, t }) {
-  const [status, setStatus] = (0, import_react2.useState)(null);
-  const [busy, setBusy] = (0, import_react2.useState)(false);
-  const [error, setError] = (0, import_react2.useState)(null);
-  const [tunnelState, setTunnelState] = (0, import_react2.useState)(null);
-  const [restartNotice, setRestartNotice] = (0, import_react2.useState)(false);
-  const [versionInfo, setVersionInfo] = (0, import_react2.useState)({ current: null, loaded: null, githubLatest: null, githubUrl: null, loading: true, failed: false });
-  const qrImage = (src, alt) => src ? (0, import_react2.createElement)("img", { src, alt, style: styles.qr }) : (0, import_react2.createElement)("div", {
+  const [status, setStatus] = (0, import_react3.useState)(null);
+  const [busy, setBusy] = (0, import_react3.useState)(false);
+  const [error, setError] = (0, import_react3.useState)(null);
+  const [tunnelState, setTunnelState] = (0, import_react3.useState)(null);
+  const [restartNotice, setRestartNotice] = (0, import_react3.useState)(false);
+  const [versionInfo, setVersionInfo] = (0, import_react3.useState)({ current: null, loaded: null, githubLatest: null, githubUrl: null, loading: true, failed: false });
+  const qrImage = (src, alt) => src ? (0, import_react3.createElement)("img", { src, alt, style: styles.qr }) : (0, import_react3.createElement)("div", {
     role: "alert",
     "data-pocket-qr-error": "1",
     style: { ...styles.qr, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", padding: 14, fontSize: 12, lineHeight: 1.6, textAlign: "left", color: "var(--dsw-alias-label-primary,inherit)" }
   }, t("qrFailed"));
   const tagVersion = versionInfo.githubLatest ?? versionInfo.current;
   const installCmd = tagVersion ? `dsh plugin --profile web add github:IronManCantFix/dsh-pocket#v${tagVersion} -w` : UPDATE_CMD;
-  const [restartState, setRestartState] = (0, import_react2.useState)(null);
-  const [isDesktop, setIsDesktop] = (0, import_react2.useState)(false);
-  const [now, setNow] = (0, import_react2.useState)(Date.now());
-  const [frpForm, setFrpForm] = (0, import_react2.useState)(null);
-  const [frpSaved, setFrpSaved] = (0, import_react2.useState)(false);
-  const [frpBusy, setFrpBusy] = (0, import_react2.useState)(false);
-  const [frpError, setFrpError] = (0, import_react2.useState)(null);
-  const [frpShowToken, setFrpShowToken] = (0, import_react2.useState)(false);
-  const [lanToggleOpen, setLanToggleOpen] = (0, import_react2.useState)(null);
+  const [restartState, setRestartState] = (0, import_react3.useState)(null);
+  const [isDesktop, setIsDesktop] = (0, import_react3.useState)(false);
+  const [now, setNow] = (0, import_react3.useState)(Date.now());
+  const [frpForm, setFrpForm] = (0, import_react3.useState)(null);
+  const [frpSaved, setFrpSaved] = (0, import_react3.useState)(false);
+  const [frpBusy, setFrpBusy] = (0, import_react3.useState)(false);
+  const [frpError, setFrpError] = (0, import_react3.useState)(null);
+  const [frpShowToken, setFrpShowToken] = (0, import_react3.useState)(false);
+  const [lanToggleOpen, setLanToggleOpen] = (0, import_react3.useState)(null);
   const requestLanToggle = (on) => setLanToggleOpen(on);
   const confirmLanToggle = async () => {
     const on = lanToggleOpen;
@@ -2587,10 +2959,10 @@ function PocketSettingsTab({ rpcCall, t }) {
       setError(err.message);
     }
   };
-  const [resetOpen, setResetOpen] = (0, import_react2.useState)(false);
-  const [toast, setToast] = (0, import_react2.useState)(null);
-  const toastTimerRef = (0, import_react2.useRef)(null);
-  (0, import_react2.useEffect)(() => () => clearTimeout(toastTimerRef.current), []);
+  const [resetOpen, setResetOpen] = (0, import_react3.useState)(false);
+  const [toast, setToast] = (0, import_react3.useState)(null);
+  const toastTimerRef = (0, import_react3.useRef)(null);
+  (0, import_react3.useEffect)(() => () => clearTimeout(toastTimerRef.current), []);
   const showToast = (text) => {
     setToast(text);
     clearTimeout(toastTimerRef.current);
@@ -2615,16 +2987,16 @@ function PocketSettingsTab({ rpcCall, t }) {
       setBusy(false);
     }
   };
-  const [copied, setCopied] = (0, import_react2.useState)(null);
-  const copiedTimerRef = (0, import_react2.useRef)(null);
-  (0, import_react2.useEffect)(() => () => clearTimeout(copiedTimerRef.current), []);
+  const [copied, setCopied] = (0, import_react3.useState)(null);
+  const copiedTimerRef = (0, import_react3.useRef)(null);
+  (0, import_react3.useEffect)(() => () => clearTimeout(copiedTimerRef.current), []);
   const copyWithFeedback = async (key, text) => {
     clearTimeout(copiedTimerRef.current);
     const ok = await copyText(text);
     setCopied(ok ? key : `!${key}`);
     copiedTimerRef.current = setTimeout(() => setCopied(null), ok ? 2500 : 3e3);
   };
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     const t2 = setInterval(() => setNow(Date.now()), 1e3);
     return () => clearInterval(t2);
   }, []);
@@ -2656,12 +3028,12 @@ function PocketSettingsTab({ rpcCall, t }) {
     } catch {
     }
   };
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     load();
     const t2 = setInterval(load, 3e3);
     return () => clearInterval(t2);
   }, []);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     if (frpForm === null && status?.frpConfig) {
       setFrpForm({ ...status.frpConfig, token: status.frpToken ?? "" });
     }
@@ -2709,7 +3081,7 @@ function PocketSettingsTab({ rpcCall, t }) {
   const copyFrpCompose = async () => {
     await copyWithFeedback("frp", FRP_COMPOSE_TEMPLATE);
   };
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     try {
       sessionStorage.removeItem("dshp-auto-reloaded");
     } catch {
@@ -2731,7 +3103,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       setVersionInfo((prev) => ({ ...prev, loading: false, failed: true }));
     }
   };
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     loadVersion();
   }, []);
   const restartPocket = async () => {
@@ -2751,8 +3123,8 @@ function PocketSettingsTab({ rpcCall, t }) {
       setRestartState({ restarting: false, startedAt: null });
     }
   };
-  const [disclaimerOpen, setDisclaimerOpen] = (0, import_react2.useState)(false);
-  const [disclaimerChecked, setDisclaimerChecked] = (0, import_react2.useState)(false);
+  const [disclaimerOpen, setDisclaimerOpen] = (0, import_react3.useState)(false);
+  const [disclaimerChecked, setDisclaimerChecked] = (0, import_react3.useState)(false);
   const doStartTunnel = async () => {
     setBusy(true);
     setError(null);
@@ -2811,7 +3183,7 @@ function PocketSettingsTab({ rpcCall, t }) {
       setError(err.message);
     }
   };
-  const [customPin, setCustomPin] = (0, import_react2.useState)(null);
+  const [customPin, setCustomPin] = (0, import_react3.useState)(null);
   const saveCustomPin = async (which) => {
     try {
       const r = await call(POCKET_ENDPOINTS.pinSetCustom, { which, value: customPin?.value ?? "" });
@@ -2833,11 +3205,11 @@ function PocketSettingsTab({ rpcCall, t }) {
     if (i < 0) return s;
     return (t("ok") === zh2.ok ? s.slice(0, i) : s.slice(i + 3)).trim();
   };
-  const customPinRow = (which) => (0, import_react2.createElement)(
+  const customPinRow = (which) => (0, import_react3.createElement)(
     "div",
     { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", lineHeight: 1.5 } },
     t("customizing"),
-    (0, import_react2.createElement)("input", {
+    (0, import_react3.createElement)("input", {
       "data-dshp-field": "",
       style: { width: 130, margin: "0 6px", padding: "4px 8px", fontSize: 14, letterSpacing: 1, textAlign: "center", border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", borderRadius: 6, outline: "none" },
       type: "password",
@@ -2851,11 +3223,11 @@ function PocketSettingsTab({ rpcCall, t }) {
         if (e.key === "Escape") setCustomPin(null);
       }
     }),
-    (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 2 }, "data-dshp": "ghost", onClick: () => saveCustomPin(which) }, t("save")),
-    (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12 }, "data-dshp": "ghost", onClick: () => setCustomPin(null) }, t("cancel")),
-    customPin?.err ? (0, import_react2.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", marginTop: 4 } }, errText(customPin.err)) : null
+    (0, import_react3.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 2 }, "data-dshp": "ghost", onClick: () => saveCustomPin(which) }, t("save")),
+    (0, import_react3.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12 }, "data-dshp": "ghost", onClick: () => setCustomPin(null) }, t("cancel")),
+    customPin?.err ? (0, import_react3.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", marginTop: 4 } }, errText(customPin.err)) : null
   );
-  const customBtn = (which) => (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 8 }, "data-dshp": "ghost", onClick: () => setCustomPin({ which, value: "", err: null }) }, t("customize"));
+  const customBtn = (which) => (0, import_react3.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 8 }, "data-dshp": "ghost", onClick: () => setCustomPin({ which, value: "", err: null }) }, t("customize"));
   const lanUrl = status?.lanUrl;
   const tunnelUrl = status?.tunnelUrl;
   const tunnelPhase = tunnelState?.phase ?? "idle";
@@ -2873,20 +3245,20 @@ function PocketSettingsTab({ rpcCall, t }) {
     if (frpPhase === "error") return fmt(t, "frpStateError", { detail: frpDetail || t("unknownError") });
     return t("frpStateIdle");
   };
-  return (0, import_react2.createElement)(
+  return (0, import_react3.createElement)(
     "div",
     { style: styles.card },
     // 对话框头部已写明「手机访问」，卡片内不再重复标题，只留一句副标题
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } },
-      (0, import_react2.createElement)("div", { style: styles.muted }, t("subtitle")),
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)("div", { style: styles.muted }, t("subtitle")),
+      (0, import_react3.createElement)(
         "div",
         { style: { fontSize: 12, color: "var(--dsw-alias-label-tertiary,#8b93a1)", textAlign: "right" } },
-        (0, import_react2.createElement)("div", { style: { whiteSpace: "nowrap" } }, t("developer")),
-        (0, import_react2.createElement)("div", { style: { whiteSpace: "nowrap" } }, t("starAsk")),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { style: { whiteSpace: "nowrap" } }, t("developer")),
+        (0, import_react3.createElement)("div", { style: { whiteSpace: "nowrap" } }, t("starAsk")),
+        (0, import_react3.createElement)(
           "a",
           { href: "https://github.com/IronManCantFix/dsh-pocket", target: "_blank", rel: "noreferrer", style: { color: "var(--dsw-alias-brand-primary,#4f6ef7)", fontSize: 12, lineHeight: 1.6, textDecoration: "underline" } },
           t("starCta")
@@ -2894,39 +3266,39 @@ function PocketSettingsTab({ rpcCall, t }) {
       )
     ),
     // 重启后提示（进程在后台运行，停止方法）——整框浅底色，不用侧边色条
-    !isDesktop && restartNotice ? (0, import_react2.createElement)(
+    !isDesktop && restartNotice ? (0, import_react3.createElement)(
       "div",
       { style: { ...styles.block, border: "1px solid var(--dsw-alias-border-l2,#e5e7eb)", borderRadius: 8, background: "var(--dsw-alias-bg-layer-2,#f3f4f6)", padding: "10px 12px" } },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } },
-        (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("restarted")),
-        (0, import_react2.createElement)("button", { style: styles.btn, "data-dshp": "ghost", onClick: () => setRestartNotice(false) }, t("ok"))
+        (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("restarted")),
+        (0, import_react3.createElement)("button", { style: styles.btn, "data-dshp": "ghost", onClick: () => setRestartNotice(false) }, t("ok"))
       ),
-      (0, import_react2.createElement)("div", { style: styles.muted, marginTop: 4, wordBreak: "break-all" }, fmt(t, "bgHint", { cmd: status?.killHint ?? `lsof -ti :${status?.dshPort ?? 3080} | xargs kill -9` }))
+      (0, import_react3.createElement)("div", { style: styles.muted, marginTop: 4, wordBreak: "break-all" }, fmt(t, "bgHint", { cmd: status?.killHint ?? `lsof -ti :${status?.dshPort ?? 3080} | xargs kill -9` }))
     ) : null,
     // 版本信息（桌面端/手机端都显示）：当前版本 + GitHub 最新版本 + 更新命令
     // 不自动检测更新、不弹更新横幅；GitHub 版本由服务端查询（失败静默降级，显示「获取失败」）。
     // 磁盘已更新未重启时（仅非桌面端）提示重启生效——桌面端更新/重启由 DSH Desktop 管理。
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: styles.block },
-      (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("versionTitle")),
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("versionTitle")),
+      (0, import_react3.createElement)(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 12, lineHeight: 1.6 } },
-        (0, import_react2.createElement)("span", { style: { color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("versionCurrentLabel")),
-        (0, import_react2.createElement)("span", { style: { fontFamily: "monospace" } }, versionInfo.current ? `v${versionInfo.current}` : "\u2014"),
-        (0, import_react2.createElement)("span", { style: { color: "var(--dsw-alias-label-secondary,#6b7280)", marginLeft: 12 } }, t("versionGithubLabel")),
-        versionInfo.loading ? (0, import_react2.createElement)("span", { style: styles.muted }, t("versionGithubLoading")) : !versionInfo.githubLatest || versionInfo.failed ? (0, import_react2.createElement)(
+        (0, import_react3.createElement)("span", { style: { color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("versionCurrentLabel")),
+        (0, import_react3.createElement)("span", { style: { fontFamily: "monospace" } }, versionInfo.current ? `v${versionInfo.current}` : "\u2014"),
+        (0, import_react3.createElement)("span", { style: { color: "var(--dsw-alias-label-secondary,#6b7280)", marginLeft: 12 } }, t("versionGithubLabel")),
+        versionInfo.loading ? (0, import_react3.createElement)("span", { style: styles.muted }, t("versionGithubLoading")) : !versionInfo.githubLatest || versionInfo.failed ? (0, import_react3.createElement)(
           "span",
           { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)" } },
           t("versionGithubFail"),
-          (0, import_react2.createElement)("a", { href: versionInfo.githubUrl ?? "https://github.com/IronManCantFix/dsh-pocket/releases/latest", target: "_blank", rel: "noreferrer", style: { color: "var(--dsw-alias-brand-primary,#4f6ef7)", marginLeft: 6 } }, t("versionGithubOpen"))
-        ) : (0, import_react2.createElement)(
+          (0, import_react3.createElement)("a", { href: versionInfo.githubUrl ?? "https://github.com/IronManCantFix/dsh-pocket/releases/latest", target: "_blank", rel: "noreferrer", style: { color: "var(--dsw-alias-brand-primary,#4f6ef7)", marginLeft: 6 } }, t("versionGithubOpen"))
+        ) : (0, import_react3.createElement)(
           "span",
           null,
-          (0, import_react2.createElement)("a", {
+          (0, import_react3.createElement)("a", {
             href: versionInfo.githubUrl,
             target: "_blank",
             rel: "noreferrer",
@@ -2935,9 +3307,9 @@ function PocketSettingsTab({ rpcCall, t }) {
               color: compareVersions(versionInfo.githubLatest, versionInfo.current) > 0 ? "var(--dsw-alias-state-warn-primary,#b45309)" : "var(--dsw-alias-brand-primary,#4f6ef7)"
             }
           }, `v${versionInfo.githubLatest}`),
-          compareVersions(versionInfo.githubLatest, versionInfo.current) > 0 ? (0, import_react2.createElement)("span", { style: { color: "var(--dsw-alias-state-warn-primary,#b45309)", marginLeft: 6 } }, t("versionNewer")) : null
+          compareVersions(versionInfo.githubLatest, versionInfo.current) > 0 ? (0, import_react3.createElement)("span", { style: { color: "var(--dsw-alias-state-warn-primary,#b45309)", marginLeft: 6 } }, t("versionNewer")) : null
         ),
-        (0, import_react2.createElement)("button", {
+        (0, import_react3.createElement)("button", {
           style: { ...styles.btn, height: 26, padding: "0 8px", fontSize: 12, marginLeft: "auto" },
           "data-dshp": "ghost",
           onClick: () => {
@@ -2947,14 +3319,14 @@ function PocketSettingsTab({ rpcCall, t }) {
           disabled: versionInfo.loading,
           title: t("versionRefresh"),
           "aria-label": t("versionRefresh")
-        }, typeof import_dsh_client_ui_primitives.IconRefreshOutline16 === "function" ? (0, import_react2.createElement)(import_dsh_client_ui_primitives.IconRefreshOutline16, { size: 14 }) : "\u21BB")
+        }, typeof import_dsh_client_ui_primitives.IconRefreshOutlineRegular === "function" ? (0, import_react3.createElement)(import_dsh_client_ui_primitives.IconRefreshOutlineRegular, { size: 14 }) : "\u21BB")
       ),
-      (0, import_react2.createElement)("div", { style: { color: "var(--dsw-alias-label-secondary,#6b7280)", marginTop: 10, fontSize: 12 } }, t("updateCmd")),
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)("div", { style: { color: "var(--dsw-alias-label-secondary,#6b7280)", marginTop: 10, fontSize: 12 } }, t("updateCmd")),
+      (0, import_react3.createElement)(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 4 } },
-        (0, import_react2.createElement)("code", { style: { ...styles.code, margin: 0, flex: 1, background: "var(--dsw-alias-bg-layer-2,#f3f4f6)", padding: "6px 8px", borderRadius: 6 } }, installCmd),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("code", { style: { ...styles.code, margin: 0, flex: 1, background: "var(--dsw-alias-bg-layer-2,#f3f4f6)", padding: "6px 8px", borderRadius: 6 } }, installCmd),
+        (0, import_react3.createElement)(
           "button",
           {
             style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, flex: "none" },
@@ -2964,13 +3336,13 @@ function PocketSettingsTab({ rpcCall, t }) {
           copied === "cmd" ? t("copied") : copied === "!cmd" ? t("copyFail") : t("copy")
         )
       ),
-      (0, import_react2.createElement)("div", { style: styles.muted, marginTop: 6, fontSize: 12 }, t("updateHint")),
+      (0, import_react3.createElement)("div", { style: styles.muted, marginTop: 6, fontSize: 12 }, t("updateHint")),
       // 磁盘已更新未重启（仅非桌面端提示重启生效）
-      !isDesktop && versionInfo.current && versionInfo.loaded && compareVersions(versionInfo.current, versionInfo.loaded) > 0 ? (0, import_react2.createElement)(
+      !isDesktop && versionInfo.current && versionInfo.loaded && compareVersions(versionInfo.current, versionInfo.loaded) > 0 ? (0, import_react3.createElement)(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 10 } },
-        (0, import_react2.createElement)("div", { style: { ...styles.warn, margin: 0, flex: 1 } }, fmt(t, "versionRestartHint", { ver: versionInfo.current })),
-        (0, import_react2.createElement)("button", {
+        (0, import_react3.createElement)("div", { style: { ...styles.warn, margin: 0, flex: 1 } }, fmt(t, "versionRestartHint", { ver: versionInfo.current })),
+        (0, import_react3.createElement)("button", {
           style: { ...styles.primary, height: 30, padding: "0 14px", fontSize: 12, flex: "none" },
           "data-dshp": "primary",
           onClick: restartPocket,
@@ -2980,19 +3352,19 @@ function PocketSettingsTab({ rpcCall, t }) {
     ),
     // NAS 反向隧道（frp）：自建入口——本插件主打 NAS 场景，排在局域网/公网之前；
     // 手机访问 NAS 域名即达电脑，国内直连最快
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: styles.block },
-      (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("frpTitle")),
-      (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 4 } }, t("frpHint")),
-      frpForm ? (0, import_react2.createElement)(
+      (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("frpTitle")),
+      (0, import_react3.createElement)("div", { style: { ...styles.muted, marginTop: 4 } }, t("frpHint")),
+      frpForm ? (0, import_react3.createElement)(
         "div",
         { style: { marginTop: 10, display: "grid", gap: 8 } },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "label",
           { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", display: "grid", gap: 4 } },
           t("frpServerAddr"),
-          (0, import_react2.createElement)("input", {
+          (0, import_react3.createElement)("input", {
             "data-dshp-field": "",
             style: { font: "inherit", height: 30, padding: "0 8px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", background: "var(--dsw-alias-bg-layer-1,#fff)", color: "var(--dsw-alias-label-primary,inherit)" },
             type: "text",
@@ -3001,14 +3373,14 @@ function PocketSettingsTab({ rpcCall, t }) {
             onChange: (e) => setFrpForm((f) => ({ ...f, serverAddr: e.target.value }))
           })
         ),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { style: { display: "flex", gap: 8 } },
-          (0, import_react2.createElement)(
+          (0, import_react3.createElement)(
             "label",
             { style: { flex: 1, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", display: "grid", gap: 4 } },
             t("frpServerPort"),
-            (0, import_react2.createElement)("input", {
+            (0, import_react3.createElement)("input", {
               "data-dshp-field": "",
               style: { font: "inherit", height: 30, padding: "0 8px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", background: "var(--dsw-alias-bg-layer-1,#fff)", color: "var(--dsw-alias-label-primary,inherit)" },
               type: "number",
@@ -3018,11 +3390,11 @@ function PocketSettingsTab({ rpcCall, t }) {
               onChange: (e) => setFrpForm((f) => ({ ...f, serverPort: e.target.value }))
             })
           ),
-          (0, import_react2.createElement)(
+          (0, import_react3.createElement)(
             "label",
             { style: { flex: 1, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", display: "grid", gap: 4 } },
             t("frpRemotePort"),
-            (0, import_react2.createElement)("input", {
+            (0, import_react3.createElement)("input", {
               "data-dshp-field": "",
               style: { font: "inherit", height: 30, padding: "0 8px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", background: "var(--dsw-alias-bg-layer-1,#fff)", color: "var(--dsw-alias-label-primary,inherit)" },
               type: "number",
@@ -3033,14 +3405,14 @@ function PocketSettingsTab({ rpcCall, t }) {
             })
           )
         ),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "label",
           { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", display: "grid", gap: 4 } },
           t("frpToken"),
-          (0, import_react2.createElement)(
+          (0, import_react3.createElement)(
             "div",
             { style: { position: "relative" } },
-            (0, import_react2.createElement)("input", {
+            (0, import_react3.createElement)("input", {
               "data-dshp-field": "",
               style: { font: "inherit", height: 30, width: "100%", boxSizing: "border-box", padding: "0 52px 0 8px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", background: "var(--dsw-alias-bg-layer-1,#fff)", color: "var(--dsw-alias-label-primary,inherit)" },
               type: frpShowToken ? "text" : "password",
@@ -3049,7 +3421,7 @@ function PocketSettingsTab({ rpcCall, t }) {
               onChange: (e) => setFrpForm((f) => ({ ...f, token: e.target.value }))
             }),
             // 明文切换：文字按钮（无障碍名称完整），不用表情符号当图标
-            (0, import_react2.createElement)("button", {
+            (0, import_react3.createElement)("button", {
               type: "button",
               "data-dshp": "ghost",
               title: frpShowToken ? t("frpTokenHide") : t("frpTokenShow"),
@@ -3059,32 +3431,32 @@ function PocketSettingsTab({ rpcCall, t }) {
             }, frpShowToken ? t("hide") : t("show"))
           )
         ),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "label",
           { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } },
-          (0, import_react2.createElement)("input", { type: "checkbox", checked: frpForm.tls === true, onChange: (e) => setFrpForm((f) => ({ ...f, tls: e.target.checked })) }),
+          (0, import_react3.createElement)("input", { type: "checkbox", checked: frpForm.tls === true, onChange: (e) => setFrpForm((f) => ({ ...f, tls: e.target.checked })) }),
           t("frpTls")
         ),
-        (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: -2 } }, t("frpTlsHint")),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { style: { ...styles.muted, marginTop: -2 } }, t("frpTlsHint")),
+        (0, import_react3.createElement)(
           "div",
           { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 2 } },
-          (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 30, padding: "0 12px", fontSize: 12 }, "data-dshp": "ghost", onClick: saveFrp, disabled: frpBusy }, frpSaved ? t("frpSaved") : t("frpSave")),
-          status?.frpRunning ? (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 30, padding: "0 12px", fontSize: 12 }, "data-dshp": "ghost", onClick: stopFrp }, t("frpStop")) : (0, import_react2.createElement)("button", {
+          (0, import_react3.createElement)("button", { style: { ...styles.btn, height: 30, padding: "0 12px", fontSize: 12 }, "data-dshp": "ghost", onClick: saveFrp, disabled: frpBusy }, frpSaved ? t("frpSaved") : t("frpSave")),
+          status?.frpRunning ? (0, import_react3.createElement)("button", { style: { ...styles.btn, height: 30, padding: "0 12px", fontSize: 12 }, "data-dshp": "ghost", onClick: stopFrp }, t("frpStop")) : (0, import_react3.createElement)("button", {
             style: { ...styles.primary, height: 30, padding: "0 12px", fontSize: 12 },
             "data-dshp": "primary",
             onClick: startFrp,
             disabled: frpBusy || !status?.frpConfig?.serverAddr || !status?.frpHasToken
           }, frpBusy ? t("frpStarting") : t("frpStart"))
         ),
-        !status?.frpConfig?.serverAddr || !status?.frpHasToken ? (0, import_react2.createElement)("div", { style: { ...styles.warn, marginTop: 4 } }, t("frpConfigureFirst")) : null
-      ) : (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 8 } }, t("frpConfigureFirst")),
-      (0, import_react2.createElement)("div", { style: { marginTop: 8, fontSize: 12, lineHeight: 1.6 } }, frpStatusText()),
-      frpError ? (0, import_react2.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", fontSize: 12, marginTop: 4 } }, `\u274C ${frpError}`) : null,
-      (0, import_react2.createElement)(
+        !status?.frpConfig?.serverAddr || !status?.frpHasToken ? (0, import_react3.createElement)("div", { style: { ...styles.warn, marginTop: 4 } }, t("frpConfigureFirst")) : null
+      ) : (0, import_react3.createElement)("div", { style: { ...styles.muted, marginTop: 8 } }, t("frpConfigureFirst")),
+      (0, import_react3.createElement)("div", { style: { marginTop: 8, fontSize: 12, lineHeight: 1.6 } }, frpStatusText()),
+      frpError ? (0, import_react3.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", fontSize: 12, marginTop: 4 } }, `\u274C ${frpError}`) : null,
+      (0, import_react3.createElement)(
         "div",
         { style: { marginTop: 10 } },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "button",
           { style: { ...styles.btn, height: 30, padding: "0 12px", fontSize: 12 }, "data-dshp": "ghost", onClick: copyFrpCompose },
           copied === "frp" ? t("frpCopied") : copied === "!frp" ? t("copyFail") : t("frpCopyCompose")
@@ -3092,37 +3464,37 @@ function PocketSettingsTab({ rpcCall, t }) {
       )
     ),
     // 局域网
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: styles.block },
-      (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("lanTitle")),
+      (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("lanTitle")),
       // 局域网访问总开关：关闭后二维码/链接直接失效（公网不受影响）
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8 } },
-        (0, import_react2.createElement)("span", { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("lanAccess")),
-        (0, import_react2.createElement)("button", {
+        (0, import_react3.createElement)("span", { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("lanAccess")),
+        (0, import_react3.createElement)("button", {
           "data-dshp-toggle": "",
           style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12, fontWeight: status?.lanEnabled !== false ? 600 : 400, background: status?.lanEnabled !== false ? "var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary,#4f6ef7))" : "var(--dsw-alias-bg-layer-1,#fff)", color: status?.lanEnabled !== false ? "var(--dsw-alias-label-primary-foreground, #fff)" : "var(--dsw-alias-label-primary,inherit)" },
           onClick: () => requestLanToggle(true)
         }, t("on")),
-        (0, import_react2.createElement)("button", {
+        (0, import_react3.createElement)("button", {
           "data-dshp-toggle": "",
           style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12, fontWeight: status?.lanEnabled === false ? 600 : 400, background: status?.lanEnabled === false ? "var(--dsw-alias-state-error-primary,#dc2626)" : "var(--dsw-alias-bg-layer-1,#fff)", color: status?.lanEnabled === false ? "#fff" : "var(--dsw-alias-label-primary,inherit)" },
           onClick: () => requestLanToggle(false)
         }, t("off"))
       ),
-      status?.lanEnabled === false ? (0, import_react2.createElement)("div", { style: { marginTop: 8, fontSize: 12, color: "var(--dsw-alias-state-warn-primary,#b45309)", lineHeight: 1.5 } }, t("lanDisabledHint")) : lanUrl ? (0, import_react2.createElement)(
+      status?.lanEnabled === false ? (0, import_react3.createElement)("div", { style: { marginTop: 8, fontSize: 12, color: "var(--dsw-alias-state-warn-primary,#b45309)", lineHeight: 1.5 } }, t("lanDisabledHint")) : lanUrl ? (0, import_react3.createElement)(
         "div",
         null,
         qrImage(status.lanQr, "LAN QR"),
-        (0, import_react2.createElement)("div", { style: styles.code }, lanUrl),
-        (0, import_react2.createElement)("div", { style: styles.muted }, t("lanHint")),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { style: styles.code }, lanUrl),
+        (0, import_react3.createElement)("div", { style: styles.muted }, t("lanHint")),
+        (0, import_react3.createElement)(
           "label",
           { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } },
           t("lanAddress"),
-          (0, import_react2.createElement)(
+          (0, import_react3.createElement)(
             "select",
             {
               "data-dshp-field": "",
@@ -3130,74 +3502,74 @@ function PocketSettingsTab({ rpcCall, t }) {
               onChange: (e) => setLanAddress(e.target.value),
               style: { font: "inherit", height: 30, padding: "0 8px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l2,#d1d5db)", background: "var(--dsw-alias-bg-layer-1,#fff)", color: "var(--dsw-alias-label-primary,inherit)" }
             },
-            (0, import_react2.createElement)("option", { value: "" }, t("lanAddressAuto")),
-            (status?.lanCandidates || []).map((ip) => (0, import_react2.createElement)("option", { key: ip, value: ip }, ip))
+            (0, import_react3.createElement)("option", { value: "" }, t("lanAddressAuto")),
+            (status?.lanCandidates || []).map((ip) => (0, import_react3.createElement)("option", { key: ip, value: ip }, ip))
           )
         ),
-        (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 2 } }, t("lanAddressHint")),
+        (0, import_react3.createElement)("div", { style: { ...styles.muted, marginTop: 2 } }, t("lanAddressHint")),
         // 访问密码开关（issue #24）：默认开启；关闭后扫码直连（仅同一局域网设备可访问）
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 8 } },
-          (0, import_react2.createElement)("span", { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("lanPin")),
-          (0, import_react2.createElement)("button", {
+          (0, import_react3.createElement)("span", { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("lanPin")),
+          (0, import_react3.createElement)("button", {
             "data-dshp-toggle": "",
             style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12, fontWeight: status?.lanAuthEnabled !== false ? 600 : 400, background: status?.lanAuthEnabled !== false ? "var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary,#4f6ef7))" : "var(--dsw-alias-bg-layer-1,#fff)", color: status?.lanAuthEnabled !== false ? "var(--dsw-alias-label-primary-foreground, #fff)" : "var(--dsw-alias-label-primary,inherit)" },
             onClick: () => setLanAuth(true)
           }, t("on")),
-          (0, import_react2.createElement)("button", {
+          (0, import_react3.createElement)("button", {
             "data-dshp-toggle": "",
             style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12, fontWeight: status?.lanAuthEnabled === false ? 600 : 400, background: status?.lanAuthEnabled === false ? "var(--dsw-alias-state-error-primary,#dc2626)" : "var(--dsw-alias-bg-layer-1,#fff)", color: status?.lanAuthEnabled === false ? "#fff" : "var(--dsw-alias-label-primary,inherit)" },
             onClick: () => setLanAuth(false)
           }, t("off"))
         ),
-        status?.lanAuthEnabled !== false ? customPin?.which === "lan" ? customPinRow("lan") : (0, import_react2.createElement)(
+        status?.lanAuthEnabled !== false ? customPin?.which === "lan" ? customPinRow("lan") : (0, import_react3.createElement)(
           "div",
           { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", lineHeight: 1.5 } },
           fmt(t, status?.lanPinCustom ? "lanPinCustomValue" : "lanPinValue", { pin: status.lanToken }),
-          (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 8 }, "data-dshp": "ghost", onClick: refreshLanPin }, t("refresh")),
+          (0, import_react3.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 8 }, "data-dshp": "ghost", onClick: refreshLanPin }, t("refresh")),
           customBtn("lan")
-        ) : (0, import_react2.createElement)(
+        ) : (0, import_react3.createElement)(
           "div",
           { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-state-warn-primary,#b45309)", lineHeight: 1.5 } },
           t("lanPinOff")
         )
-      ) : (0, import_react2.createElement)("div", { style: styles.muted }, t("lanStarting"))
+      ) : (0, import_react3.createElement)("div", { style: styles.muted }, t("lanStarting"))
     ),
     // 公网
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: styles.block },
-      (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("wanTitle")),
-      tunnelUrl ? (0, import_react2.createElement)(
+      (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 13 } }, t("wanTitle")),
+      tunnelUrl ? (0, import_react3.createElement)(
         "div",
         null,
         qrImage(status.tunnelQr, "Tunnel QR"),
-        (0, import_react2.createElement)("div", { style: styles.code }, tunnelUrl),
-        (0, import_react2.createElement)("div", { style: styles.muted }, t("wanHint")),
-        status.accessToken ? customPin?.which === "public" ? customPinRow("public") : (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { style: styles.code }, tunnelUrl),
+        (0, import_react3.createElement)("div", { style: styles.muted }, t("wanHint")),
+        status.accessToken ? customPin?.which === "public" ? customPinRow("public") : (0, import_react3.createElement)(
           "div",
           { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", lineHeight: 1.5 } },
           fmt(t, status?.publicPinCustom ? "wanPinCustom" : "wanPin", { pin: status.accessToken }),
           customBtn("public"),
-          status?.publicPinCustom ? (0, import_react2.createElement)("div", { style: { marginTop: 2, fontSize: 11, color: "var(--dsw-alias-state-warn-primary,#b45309)" } }, t("pinCustomHint")) : null
+          status?.publicPinCustom ? (0, import_react3.createElement)("div", { style: { marginTop: 2, fontSize: 11, color: "var(--dsw-alias-state-warn-primary,#b45309)" } }, t("pinCustomHint")) : null
         ) : null,
-        (0, import_react2.createElement)("button", { style: styles.btn, "data-dshp": "ghost", onClick: stopTunnel }, t("stopTunnel"))
-      ) : (0, import_react2.createElement)(
+        (0, import_react3.createElement)("button", { style: styles.btn, "data-dshp": "ghost", onClick: stopTunnel }, t("stopTunnel"))
+      ) : (0, import_react3.createElement)(
         "div",
         null,
         // 自动重连中：旧地址已失效（tunnelUrl 为空），给一个「停止重连」出口——
         // 否则用户只能干等最多 healthMaxRestarts 轮退避重建，无法取消。
-        tunnelRestarting ? (0, import_react2.createElement)("button", { style: { ...styles.btn, margin: "8px 0", color: "var(--dsw-alias-state-error-primary,#dc2626)" }, "data-dshp": "ghost", onClick: stopTunnel }, t("stopReconnect")) : (0, import_react2.createElement)("button", { style: { ...styles.primary, margin: "8px 0" }, "data-dshp": "primary", onClick: startTunnel, disabled: busy || tunnelStarting }, busy ? t("opening") : t("enable")),
-        tunnelRestarting ? (0, import_react2.createElement)(
+        tunnelRestarting ? (0, import_react3.createElement)("button", { style: { ...styles.btn, margin: "8px 0", color: "var(--dsw-alias-state-error-primary,#dc2626)" }, "data-dshp": "ghost", onClick: stopTunnel }, t("stopReconnect")) : (0, import_react3.createElement)("button", { style: { ...styles.primary, margin: "8px 0" }, "data-dshp": "primary", onClick: startTunnel, disabled: busy || tunnelStarting }, busy ? t("opening") : t("enable")),
+        tunnelRestarting ? (0, import_react3.createElement)(
           "div",
           { style: { marginTop: 4, fontSize: 12, color: "var(--dsw-alias-state-warn-primary,#b45309)" } },
           errText(tunnelStateDetail) || t("reconnecting")
-        ) : tunnelStarting ? (0, import_react2.createElement)(
+        ) : tunnelStarting ? (0, import_react3.createElement)(
           "div",
           { style: { marginTop: 4, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } },
           tunnelPhase === "downloading" ? fmt(t, "downloading", { s: elapsed(tunnelStateStarted) }) : fmt(t, "connecting", { s: elapsed(tunnelStateStarted), suffix: elapsed(tunnelStateStarted) > 30 ? t("slowHint") : "" })
-        ) : tunnelPhase === "error" ? (0, import_react2.createElement)(
+        ) : tunnelPhase === "error" ? (0, import_react3.createElement)(
           "div",
           { style: { marginTop: 4, fontSize: 12, color: "var(--dsw-alias-state-error-primary,#dc2626)" } },
           fmt(t, "error", { detail: errText(tunnelStateDetail) || t("unknownError") })
@@ -3206,111 +3578,111 @@ function PocketSettingsTab({ rpcCall, t }) {
     ),
     // 手机端右边栏入口（上游 d2e0b46 / issue #122）：默认显示原生右边栏入口，
     // 普通手机可关掉以保持紧凑（折叠屏展开后可再开）。样式沿用上面的开关按钮对。
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: styles.block },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { style: { display: "flex", alignItems: "center", gap: 8 } },
-        (0, import_react2.createElement)("span", { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("mobileRightbar")),
-        (0, import_react2.createElement)("button", {
+        (0, import_react3.createElement)("span", { style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)" } }, t("mobileRightbar")),
+        (0, import_react3.createElement)("button", {
           "data-dshp-toggle": "",
           style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12, fontWeight: status?.mobileRightbarEnabled !== false ? 600 : 400, background: status?.mobileRightbarEnabled !== false ? "var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary,#4f6ef7))" : "var(--dsw-alias-bg-layer-1,#fff)", color: status?.mobileRightbarEnabled !== false ? "var(--dsw-alias-label-primary-foreground, #fff)" : "var(--dsw-alias-label-primary,inherit)" },
           onClick: () => setMobileRightbar(true)
         }, t("on")),
-        (0, import_react2.createElement)("button", {
+        (0, import_react3.createElement)("button", {
           "data-dshp-toggle": "",
           style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12, fontWeight: status?.mobileRightbarEnabled === false ? 600 : 400, background: status?.mobileRightbarEnabled === false ? "var(--dsw-alias-state-error-primary,#dc2626)" : "var(--dsw-alias-bg-layer-1,#fff)", color: status?.mobileRightbarEnabled === false ? "#fff" : "var(--dsw-alias-label-primary,inherit)" },
           onClick: () => setMobileRightbar(false)
         }, t("off"))
       ),
-      (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("mobileRightbarHint"))
+      (0, import_react3.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("mobileRightbarHint"))
     ),
-    error ? (0, import_react2.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", fontSize: 12, marginTop: 8 } }, `\u274C ${errText(error)}`) : null,
+    error ? (0, import_react3.createElement)("div", { style: { color: "var(--dsw-alias-state-error-primary,#dc2626)", fontSize: 12, marginTop: 8 } }, `\u274C ${errText(error)}`) : null,
     // 安全免责声明弹框（issue #31）：每次开启公网访问前确认
-    disclaimerOpen ? (0, import_react2.createElement)(
+    disclaimerOpen ? (0, import_react3.createElement)(
       "div",
       { role: "dialog", "aria-modal": true, "aria-label": t("disclaimerTitle"), style: { position: "fixed", inset: 0, zIndex: 1e4, background: "var(--dsw-alias-bg-mask-1, rgba(15,17,21,.55))", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 } },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { style: { background: "var(--dsw-alias-bg-layer-1,#fff)", borderRadius: 12, maxWidth: 420, width: "100%", padding: "20px 22px", boxShadow: "0 8px 32px rgba(0,0,0,.18)" } },
-        (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 15, color: "var(--dsw-alias-state-warn-primary,#b45309)", marginBottom: 10 } }, t("disclaimerTitle")),
-        (0, import_react2.createElement)("div", { style: { fontSize: 13, lineHeight: 1.7, color: "var(--dsw-alias-label-primary,inherit)" } }, t("disclaimerBody")),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 15, color: "var(--dsw-alias-state-warn-primary,#b45309)", marginBottom: 10 } }, t("disclaimerTitle")),
+        (0, import_react3.createElement)("div", { style: { fontSize: 13, lineHeight: 1.7, color: "var(--dsw-alias-label-primary,inherit)" } }, t("disclaimerBody")),
+        (0, import_react3.createElement)(
           "label",
           { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 14, fontSize: 13, cursor: "pointer" } },
-          (0, import_react2.createElement)("input", { type: "checkbox", checked: disclaimerChecked, onChange: (e) => setDisclaimerChecked(e.target.checked), autoFocus: true, style: { width: 16, height: 16 } }),
+          (0, import_react3.createElement)("input", { type: "checkbox", checked: disclaimerChecked, onChange: (e) => setDisclaimerChecked(e.target.checked), autoFocus: true, style: { width: 16, height: 16 } }),
           t("disclaimerAgree")
         ),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { style: { display: "flex", gap: 8, marginTop: 16 } },
-          (0, import_react2.createElement)("button", { style: { ...styles.btn, flex: 1 }, "data-dshp": "ghost", onClick: () => setDisclaimerOpen(false) }, t("cancel")),
-          (0, import_react2.createElement)("button", {
+          (0, import_react3.createElement)("button", { style: { ...styles.btn, flex: 1 }, "data-dshp": "ghost", onClick: () => setDisclaimerOpen(false) }, t("cancel")),
+          (0, import_react3.createElement)("button", {
             style: { ...styles.primary, flex: 1 },
             "data-dshp": "primary",
             disabled: !disclaimerChecked,
             onClick: confirmDisclaimer
           }, t("confirmEnable"))
         ),
-        !disclaimerChecked ? (0, import_react2.createElement)("div", { style: { marginTop: 8, fontSize: 12, color: "var(--dsw-alias-state-error-primary,#dc2626)" } }, t("disclaimerHint")) : null
+        !disclaimerChecked ? (0, import_react3.createElement)("div", { style: { marginTop: 8, fontSize: 12, color: "var(--dsw-alias-state-error-primary,#dc2626)" } }, t("disclaimerHint")) : null
       )
     ) : null,
     // 恢复出厂设置（672b31b）：设置出问题时的兜底，放在最底部避免误触
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: styles.block },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } },
-        (0, import_react2.createElement)("span", { style: { fontWeight: 600, fontSize: 13 } }, t("resetFactory")),
-        (0, import_react2.createElement)("button", {
+        (0, import_react3.createElement)("span", { style: { fontWeight: 600, fontSize: 13 } }, t("resetFactory")),
+        (0, import_react3.createElement)("button", {
           style: { ...styles.btn, height: 28, padding: "0 12px", fontSize: 12, color: "var(--dsw-alias-state-error-primary,#dc2626)" },
           "data-dshp": "ghost",
           onClick: () => setResetOpen(true)
         }, t("resetGo"))
       ),
-      (0, import_react2.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("resetIntro"))
+      (0, import_react3.createElement)("div", { style: { ...styles.muted, marginTop: 6 } }, t("resetIntro"))
     ),
     // 局域网访问开关确认弹框（切换时提醒影响范围）
-    lanToggleOpen !== null ? (0, import_react2.createElement)(
+    lanToggleOpen !== null ? (0, import_react3.createElement)(
       "div",
       { style: { position: "fixed", inset: 0, zIndex: 1e4, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 } },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { style: { background: "var(--dsw-alias-bg-layer-1,#fff)", borderRadius: 12, maxWidth: 400, width: "100%", padding: "20px 22px", boxShadow: "0 8px 32px rgba(0,0,0,.18)" } },
-        (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t(lanToggleOpen ? "lanToggleTitleOn" : "lanToggleTitleOff")),
-        (0, import_react2.createElement)("div", { style: { fontSize: 13, lineHeight: 1.7, color: "var(--dsw-alias-label-primary,inherit)" } }, t(lanToggleOpen ? "lanToggleBodyOn" : "lanToggleBodyOff")),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t(lanToggleOpen ? "lanToggleTitleOn" : "lanToggleTitleOff")),
+        (0, import_react3.createElement)("div", { style: { fontSize: 13, lineHeight: 1.7, color: "var(--dsw-alias-label-primary,inherit)" } }, t(lanToggleOpen ? "lanToggleBodyOn" : "lanToggleBodyOff")),
+        (0, import_react3.createElement)(
           "div",
           { style: { display: "flex", gap: 8, marginTop: 16 } },
-          (0, import_react2.createElement)("button", { style: { ...styles.btn, flex: 1 }, onClick: () => setLanToggleOpen(null) }, t("cancel")),
-          (0, import_react2.createElement)("button", { style: { ...styles.primary, flex: 1 }, onClick: confirmLanToggle }, t("confirm"))
+          (0, import_react3.createElement)("button", { style: { ...styles.btn, flex: 1 }, onClick: () => setLanToggleOpen(null) }, t("cancel")),
+          (0, import_react3.createElement)("button", { style: { ...styles.primary, flex: 1 }, onClick: confirmLanToggle }, t("confirm"))
         )
       )
     ) : null,
     // 恢复出厂设置确认弹框（必须二次确认；宿主侧也会再校验 payload.confirm）
-    resetOpen ? (0, import_react2.createElement)(
+    resetOpen ? (0, import_react3.createElement)(
       "div",
       { style: { position: "fixed", inset: 0, zIndex: 1e4, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 } },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { style: { background: "var(--dsw-alias-bg-layer-1,#fff)", borderRadius: 12, maxWidth: 440, width: "100%", padding: "20px 22px", boxShadow: "0 8px 32px rgba(0,0,0,.18)" } },
-        (0, import_react2.createElement)("div", { style: { fontWeight: 600, fontSize: 15, color: "var(--dsw-alias-state-warn-primary,#b45309)", marginBottom: 10 } }, t("resetTitle")),
-        (0, import_react2.createElement)("div", { style: { fontSize: 13, lineHeight: 1.7, color: "var(--dsw-alias-label-primary,inherit)", whiteSpace: "pre-line" } }, t("resetBody")),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)("div", { style: { fontWeight: 600, fontSize: 15, color: "var(--dsw-alias-state-warn-primary,#b45309)", marginBottom: 10 } }, t("resetTitle")),
+        (0, import_react3.createElement)("div", { style: { fontSize: 13, lineHeight: 1.7, color: "var(--dsw-alias-label-primary,inherit)", whiteSpace: "pre-line" } }, t("resetBody")),
+        (0, import_react3.createElement)(
           "div",
           { style: { display: "flex", gap: 8, marginTop: 16 } },
-          (0, import_react2.createElement)("button", { style: { ...styles.btn, flex: 1 }, onClick: () => setResetOpen(false) }, t("cancel")),
-          (0, import_react2.createElement)("button", { style: { ...styles.primary, flex: 1, background: "var(--dsw-alias-state-error-primary,#dc2626)" }, onClick: doFactoryReset }, t("resetConfirm"))
+          (0, import_react3.createElement)("button", { style: { ...styles.btn, flex: 1 }, onClick: () => setResetOpen(false) }, t("cancel")),
+          (0, import_react3.createElement)("button", { style: { ...styles.primary, flex: 1, background: "var(--dsw-alias-state-error-primary,#dc2626)" }, onClick: doFactoryReset }, t("resetConfirm"))
         )
       )
     ) : null,
     // 页面最底部：反馈入口
-    (0, import_react2.createElement)(
+    (0, import_react3.createElement)(
       "div",
       { style: { ...styles.block, textAlign: "center" } },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "a",
         { href: "https://github.com/IronManCantFix/dsh-pocket/issues", target: "_blank", rel: "noreferrer", style: { fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", textDecoration: "none" } },
         t("feedback")
@@ -3318,21 +3690,21 @@ function PocketSettingsTab({ rpcCall, t }) {
     ),
     // Toast：重置等操作的即时反馈（074744d，居中 + 收窄 280px 见 2bcaff0）：
     // 底部居中的胶囊在设置页滚动时会跑到可视区外，改成屏幕正中央 + 深色底。
-    toast ? (0, import_react2.createElement)("div", {
+    toast ? (0, import_react3.createElement)("div", {
       style: { position: "fixed", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 10001, width: "auto", maxWidth: 280, background: "rgba(17,24,39,.92)", color: "#fff", border: "none", borderRadius: 10, padding: "10px 16px", fontSize: 13, lineHeight: 1.5, textAlign: "center", boxShadow: "0 8px 24px rgba(0,0,0,.22)" }
     }, toast) : null
   );
 }
 function PocketEntryButton({ rpcCall, t, wide = true }) {
-  const [open, setOpen] = (0, import_react2.useState)(false);
-  const [narrow, setNarrow] = (0, import_react2.useState)(() => window.matchMedia("(max-width: 1023px)").matches);
-  (0, import_react2.useEffect)(() => {
+  const [open, setOpen] = (0, import_react3.useState)(false);
+  const [narrow, setNarrow] = (0, import_react3.useState)(() => window.matchMedia("(max-width: 1023px)").matches);
+  (0, import_react3.useEffect)(() => {
     const q = window.matchMedia("(max-width: 1023px)");
     const on = (e) => setNarrow(e.matches);
     q.addEventListener("change", on);
     return () => q.removeEventListener("change", on);
   }, []);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     if (!open) return;
     const onKey = (e) => {
       if (e.key === "Escape") setOpen(false);
@@ -3340,7 +3712,7 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     if (!open) return;
     const prev = document.activeElement;
     return () => {
@@ -3352,7 +3724,7 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
   }, [open]);
   if (narrow) return null;
   const label = t("entryLabel");
-  const railButton = (0, import_react2.createElement)("button", {
+  const railButton = (0, import_react3.createElement)("button", {
     type: "button",
     "data-dsh-pocket-entry": "",
     "aria-label": label,
@@ -3374,11 +3746,11 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
       cursor: "pointer",
       font: "inherit"
     }
-  }, (0, import_react2.createElement)("span", { "aria-hidden": true, style: { fontSize: 16, lineHeight: 1, flex: "none" } }, "\u{1F4F1}"));
-  return (0, import_react2.createElement)(
-    import_react2.Fragment,
+  }, (0, import_react3.createElement)("span", { "aria-hidden": true, style: { fontSize: 16, lineHeight: 1, flex: "none" } }, "\u{1F4F1}"));
+  return (0, import_react3.createElement)(
+    import_react3.Fragment,
     null,
-    wide ? (0, import_react2.createElement)(
+    wide ? (0, import_react3.createElement)(
       "button",
       {
         type: "button",
@@ -3404,10 +3776,10 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
           textAlign: "left"
         }
       },
-      (0, import_react2.createElement)("span", { style: { fontSize: 16, flex: "none", lineHeight: 1 } }, "\u{1F4F1}"),
-      (0, import_react2.createElement)("span", { style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, label)
-    ) : import_dsh_client_ui_primitives.Tooltip != null ? (0, import_react2.createElement)(import_dsh_client_ui_primitives.Tooltip, { label, delayMs: 500 }, railButton) : railButton,
-    open ? (0, import_react2.createElement)(
+      (0, import_react3.createElement)("span", { style: { fontSize: 16, flex: "none", lineHeight: 1 } }, "\u{1F4F1}"),
+      (0, import_react3.createElement)("span", { style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, label)
+    ) : import_dsh_client_ui_primitives.Tooltip != null ? (0, import_react3.createElement)(import_dsh_client_ui_primitives.Tooltip, { label, delayMs: 500 }, railButton) : railButton,
+    open ? (0, import_react3.createElement)(
       "div",
       {
         role: "dialog",
@@ -3429,7 +3801,7 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
           if (e.target === e.currentTarget) setOpen(false);
         }
       },
-      (0, import_react2.createElement)(
+      (0, import_react3.createElement)(
         "div",
         { "data-dsh-pocket-panel": "", style: {
           background: "var(--dsw-alias-bg-base, #fff)",
@@ -3442,7 +3814,7 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
           flexDirection: "column",
           overflow: "hidden"
         } },
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { style: {
             display: "flex",
@@ -3452,8 +3824,8 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
             borderBottom: "1px solid var(--dsw-alias-border-l2, #e5e7eb)",
             flex: "none"
           } },
-          (0, import_react2.createElement)("strong", { style: { fontSize: 15, color: "var(--dsw-alias-label-primary, inherit)" } }, t("section")),
-          (0, import_react2.createElement)("button", {
+          (0, import_react3.createElement)("strong", { style: { fontSize: 15, color: "var(--dsw-alias-label-primary, inherit)" } }, t("section")),
+          (0, import_react3.createElement)("button", {
             type: "button",
             "aria-label": t("closeDialog"),
             autoFocus: true,
@@ -3472,10 +3844,10 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
             }
           }, "\u2715")
         ),
-        (0, import_react2.createElement)(
+        (0, import_react3.createElement)(
           "div",
           { style: { padding: 18, overflowY: "auto" } },
-          (0, import_react2.createElement)(PocketSettingsTab, { rpcCall, t })
+          (0, import_react3.createElement)(PocketSettingsTab, { rpcCall, t })
         )
       )
     ) : null
@@ -3492,10 +3864,12 @@ function apply(ctx) {
       }
     }
   }
-  mobileApply(ctx);
   const rpcCall = (endpoint, payload, signal) => ctx.connection.rpc.call(POCKET_RPC_CHANNEL, endpoint, payload, signal);
   const translate = ctx.locale.bind(NS2);
   ctx.effect(() => ctx.locale.register(NS2, { zh: zh2, en: en2 }), "dsh-pocket: pocket locale dictionaries");
+  mobileApply(ctx, {
+    render: () => (0, import_react3.createElement)(PocketSettingsTab, { rpcCall, t: translate })
+  });
   ctx.effect(() => {
     const tag = document.createElement("style");
     tag.dataset.plugin = name;

@@ -9,7 +9,13 @@
 
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react';
 
-import { Tooltip, IconRefreshOutline16 } from '@deepseek-ai/dsh-client-ui-primitives';
+// IconRefreshOutlineRegular 而非 *16：新版 primitives 只导出 Regular/Medium 两档，
+// `*16` 那代名字（0.2.3-alpha.4 实测 grep = 0 命中）早已不存在。用具名导入取一个
+// 不存在的导出拿到的是 undefined，下面的 `typeof === 'function'` 守卫虽然兜住了
+// 崩溃，但刷新按钮会**恒定退化成文本 ↻**，看起来像样式坏了。用真实存在的名字，
+// 尺寸仍由 size prop 控制，视觉不变。（test/mobile-icons.test.js 的「不得具名导入
+// *16 图标」约束同样适用于这里 —— 那条测试只扫 client/mobile/，index.jsx 靠这条注释守住。）
+import { Tooltip, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { POCKET_RPC_CHANNEL, POCKET_ENDPOINTS, MOBILE_RIGHTBAR_ATTRIBUTE, MOBILE_RIGHTBAR_EVENT, redactStatus, compareVersions } from './api.js';
 import { mobileApply } from './mobile/mobile-apply.tsx';
 import { NS as POCKET_NS, zh as POCKET_ZH, en as POCKET_EN } from './pocket-locales.js';
@@ -612,7 +618,7 @@ function PocketSettingsTab({ rpcCall, t }) {
           disabled: versionInfo.loading,
           title: t('versionRefresh'),
           'aria-label': t('versionRefresh'),
-        }, typeof IconRefreshOutline16 === 'function' ? h(IconRefreshOutline16, { size: 14 }) : '↻'),
+        }, typeof IconRefreshOutlineRegular === 'function' ? h(IconRefreshOutlineRegular, { size: 14 }) : '↻'),
       ),
       h('div', { style: { color: 'var(--dsw-alias-label-secondary,#6b7280)', marginTop: 10, fontSize: 12 } }, t('updateCmd')),
       h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 } },
@@ -1063,15 +1069,20 @@ export function apply(ctx) {
     }
   }
 
-  // 移动端适配（dsh-web-mobile 移植）：抽屉布局/触控/安全区，仅窄屏生效
-  mobileApply(ctx);
-
+  // 移动端适配（dsh-web-mobile 移植）：抽屉布局/触控/安全区，仅窄屏生效。
+  // 「手机访问」配置页正文由这里注入：设置页整棵子树（PocketSettingsTab）住在
+  // index.jsx，移动端只负责入口形态与全屏容器，两边共用同一份实现，避免出现
+  // 桌面/手机两套会各自漂移的设置页。
   const rpcCall = (endpoint, payload, signal) =>
     ctx.connection.rpc.call(POCKET_RPC_CHANNEL, endpoint, payload, signal);
 
   // 设置页签接入 DSH 本地化：注册 pocket 词典（zh/en），并绑定一个随当前 locale 切换的 t()。
   const translate = ctx.locale.bind(POCKET_NS);
   ctx.effect(() => ctx.locale.register(POCKET_NS, { zh: POCKET_ZH, en: POCKET_EN }), 'dsh-pocket: pocket locale dictionaries');
+
+  mobileApply(ctx, {
+    render: () => h(PocketSettingsTab, { rpcCall, t: translate }),
+  });
 
   // 桌面配置页的状态层样式（hover/focus/disabled/入场动画）：一次注入，
   // 卸载时移除；作用域全部钉在自有 data-* 钩子上。

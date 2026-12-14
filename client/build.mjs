@@ -15,7 +15,10 @@ const result = await build({
   format: 'cjs',
   platform: 'browser',
   target: ['chrome100'],
-  external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
+  // react-dom 与 react 一样由 DSH 的模块系统提供（@deepseek-ai/dsh-client-ui-react
+  // 的 provides 里声明了 "react-dom"），不能在打包时内联：插件包里没有这个依赖，
+  // esbuild 也解析不到。标成 external 后由 loader 的 require 在运行时注入。
+  external: ['react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
   write: false,
   minify: process.env.NODE_ENV === 'production',
   legalComments: 'none',

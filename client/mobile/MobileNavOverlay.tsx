@@ -5,6 +5,7 @@ import { NS } from './locales.ts'
 import {
   DRAWER_SELECTOR,
   MODAL_DIALOG_SELECTOR,
+  PHONE_ACCESS_SELECTOR,
   TOGGLE_SELECTOR,
   isOverlayTap,
   navTargetFor,
@@ -34,6 +35,17 @@ function useMobile(): boolean {
 /** The AppFrame element: direct parent of the shell overlay layer. */
 function findFrame(): HTMLElement | null {
   return document.querySelector('[data-shell-overlay]')?.parentElement ?? null
+}
+
+/**
+ * 页面级视图是否已经接管屏幕。
+ *
+ * 「手机访问」配置页 portal 到 body 并铺满视口，抽屉此时不该再对 Escape /
+ * 外部点击 / 新模态做出任何反应：它已经不在用户视野里，任何一次收尾都只会
+ * 把底下的配置页一起带走（点关闭 → 抽屉也跟着关 → 页面连底层会话都没了）。
+ */
+function pageViewOwnsScreen(): boolean {
+  return document.querySelector(PHONE_ACCESS_SELECTOR) !== null
 }
 
 /**
@@ -93,7 +105,9 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
   useEffect(() => {
     if (!mobile || !open) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && document.querySelector(MODAL_DIALOG_SELECTOR) === null) toggleSidebar()
+      if (event.key !== 'Escape') return
+      if (pageViewOwnsScreen()) return
+      if (document.querySelector(MODAL_DIALOG_SELECTOR) === null) toggleSidebar()
     }
     // Capture phase: run before the settings panel's own document-bubble Escape
     // handler, so the modal is still present when we yield to it.
@@ -255,6 +269,7 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
   useEffect(() => {
     if (!mobile || !open) return
     const onOutsideClick = (event: MouseEvent) => {
+      if (pageViewOwnsScreen()) return
       if (document.querySelector(MODAL_DIALOG_SELECTOR) !== null) return
       const target = event.target as HTMLElement | null
       if (target === null) return
@@ -283,10 +298,19 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
   useEffect(() => {
     if (!mobile || !open) return
     const observer = new MutationObserver((mutations) => {
+      // 「手机访问」配置页自己就是 aria-modal 节点，且是**用户主动打开**的
+      // 页面级视图：它出现时必须豁免，否则抽屉会在挂载瞬间把自己收起来，
+      // 用户看到的是"点了入口，抽屉和页面一起消失"。
+      if (pageViewOwnsScreen()) return
       for (const m of mutations) {
         let hit = false
         m.addedNodes.forEach((node) => {
           if (!(node instanceof Element)) return
+          // 配置页 portal 进 useDocumentPortal 的 div[data-document-portal]
+          // （display:contents），所以新增节点往往是那层 wrapper 而不是配置页
+          // 本身 —— 两个方向都要查：自己就是，或子树里含一个。
+          if (node.matches(PHONE_ACCESS_SELECTOR)) return
+          if (node.querySelector(PHONE_ACCESS_SELECTOR) !== null) return
           if (node.matches('[aria-modal="true"]') && !node.hasAttribute('data-dsh-sidebar-root')) hit = true
           else if (node.querySelector(MODAL_DIALOG_SELECTOR) !== null) hit = true
         })

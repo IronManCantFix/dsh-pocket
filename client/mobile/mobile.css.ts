@@ -309,20 +309,28 @@ export const MOBILE_CSS = `
 
   /* Portaled popovers must paint ABOVE the drawer.
      DSH's popover primitives render into <body> on one fixed layer:
-       Menu.tsx:572   createPortal(list, document.body)      -> role="menu", z 1100
-       Tooltip.tsx:270 createPortal(content, document.body)  -> role="tooltip" [data-portal], z 1100
-       Toast.tsx:75   createPortal(<div role="alert">)        -> role="alert", z 1100
+       Menu.tsx:683    createPortal(list, document.body)     -> role="menu", z 1100
+       Tooltip.tsx:279 createPortal(content, document.body)  -> role="tooltip" [data-portal], z 1100
+       Toast.tsx:75    createPortal(<div role="alert">)      -> role="alert", z 1100
      The drawer above is 1200, so every menu opened from a drawer control is
      painted UNDER it: the sidebar 「更多」 menu is fully covered, a session
      row's kebab only shows the sliver past the drawer edge.
      Lift the body-level popover layer above the drawer: 1220 clears every DSH
      portal layer (menu/tooltip/toast 1100) and still sits far below the
-     viewport-level banners/toasts (z 9999). */
+     viewport-level banners/toasts (z 9999).
+
+     ⚠️ 0.2.3-alpha.4 起必须同时匹配 wrapper 内层，见下面 useDocumentPortal 的说明：
+     body > X 只对旧宿主成立，新宿主里 X 是 [data-document-portal] 的子元素。 */
   body > [role="menu"],
   body > [role="listbox"],
   body > [role="tooltip"],
   body > [data-portal],
-  body > [role="alert"] {
+  body > [role="alert"],
+  body > [data-document-portal] > [role="menu"],
+  body > [data-document-portal] > [role="listbox"],
+  body > [data-document-portal] > [role="tooltip"],
+  body > [data-document-portal] > [data-portal],
+  body > [data-document-portal] > [role="alert"] {
     z-index: 1220 !important;
   }
 
@@ -334,9 +342,32 @@ export const MOBILE_CSS = `
      presentation root holding a modal dialog, plus the dialog roots portaled
      on their own (PlatformOverlay is <div role="dialog" aria-modal="true">
      itself, at z 1001). Popovers opened from inside such a sheet stay one
-     step higher (1220) so a dropdown still clears the sheet that owns it. */
+     step higher (1220) so a dropdown still clears the sheet that owns it.
+
+     ⚠️ 失效根因（0.2.3-alpha.4，已实证）：0.2.3-alpha.4 给所有 document portal
+     加了一层 wrapper。dsh-client-ui-renderer/src/client/document-portal.tsx：
+       const wrapper = doc.createElement('div')
+       wrapper.setAttribute('data-document-portal', '')
+       wrapper.style.display = 'contents'
+       ...
+       if (!layer.isConnected) doc.body.append(layer)
+     它的文档注释原文：
+       「Its [data-document-portal] wrapper is a direct body child, so
+         document-wide rules for body children address the wrapper's children
+         instead.」
+     也就是说新宿主下真实 DOM 是
+       body > div[data-document-portal] > div.xxx_overlay[role="presentation"]
+                                       > div.xxx_panel[role="dialog"][aria-modal]
+     overlay 不再是 body 的直接子元素，于是 body > [role="presentation"]:has(...)
+     在 0.2.3-alpha.4 下命中数为 0（真实 Chromium 158 实测 n=0）。模态层拿不到
+     1210，退回官方默认 1000；抽屉列是 1200 → 1000 < 1200，抽屉盖住模态层，
+     这就是「点击左侧弹窗挤在左侧栏那边」的直接成因。
+     修法：把 wrapper 内层一起列进选择器组。wrapper 是 display:contents，不产生
+     盒，层级不受影响；两套选择器并存可同时兼容新旧宿主（旧宿主没有 wrapper）。 */
   body > [role="presentation"]:has([aria-modal="true"]),
-  body > [role="dialog"][aria-modal="true"] {
+  body > [role="dialog"][aria-modal="true"],
+  body > [data-document-portal] > [role="presentation"]:has([aria-modal="true"]),
+  body > [data-document-portal] > [role="dialog"][aria-modal="true"] {
     z-index: 1210 !important;
   }
 
@@ -409,6 +440,145 @@ export const MOBILE_CSS = `
     content: '';
     position: absolute;
     inset: -6px;
+  }
+
+  /* ---------- 抽屉顶部菜单：「手机访问」入口 ----------
+     入口由 MobilePhoneAccess 运行时 append 进 _topStrip / _logoRow（这两个横条
+     在 DSH 0.2.3-alpha.4 没有对外插槽）。形态刻意与同一行的
+     [data-sidebar-toggle] 对齐：36×36 圆形、纯图标、hover 走官方 token ——
+     两者并排时读起来是同一组"顶部菜单"，而不是一个外挂控件。
+
+     注意**不要**给容器加 margin-left:auto：_topStrip 是 justify-content:flex-end，
+     容器紧跟 toggle 自然就靠右；加了 auto 反而在 _logoRow（左品牌右按钮）里
+     把入口推到最左，与 toggle 分居两端。 */
+  [data-mobile-nav="menu"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  [data-mobile-nav="phone-access-entry"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--dsw-alias-label-secondary, inherit);
+    cursor: pointer;
+    position: relative;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-mobile-nav="phone-access-entry"]:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
+  }
+  [data-mobile-nav="phone-access-entry"]:focus-visible {
+    outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
+    outline-offset: 1px;
+  }
+  /* 视觉 36px、触控热区 44px：透明 ::before 撑开命中区域，不改布局盒。 */
+  [data-mobile-nav="phone-access-entry"]::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+  }
+  /* 窄屏抽屉顶栏已压到 40px（见上面的 _logoRow/_topStrip 收紧规则），36px 的
+     按钮再叠 margin 会把横条撑高；这里只保留垂直居中，不再额外留边。 */
+  [data-mobile-nav="frame"] [class*="_sidebarCol"] [data-mobile-nav="menu"] {
+    margin: 0;
+  }
+
+  /* ---------- 「手机访问」全屏配置页 ----------
+     它是页面级视图（portal 到 document.body），不是桌面那种居中卡片。层级
+     取 1210：与宿主模态层同档、高于抽屉（1200），低于菜单层（1220）——
+     配置页里打开的下拉菜单仍然要能盖住它，而它自己必须盖住抽屉。
+
+     用 100dvh 而不是 100vh：手机浏览器地址栏收放会改 vh，dvh 跟着实际可视区
+     走，底部的"恢复出厂设置"按钮不会被地址栏切掉。 */
+  [data-mobile-nav="phone-access"] {
+    position: fixed;
+    inset: 0;
+    /* 与上面那条通用模态层规则同值（1210），这里显式 !important 是**故意的**：
+       配置页是 body 的直接子元素且带 role=dialog/aria-modal，会被通用规则
+       body > [role="dialog"][aria-modal="true"] 一并命中。两处必须同值 ——
+       任何一边单独调都会让配置页与其它模态互相盖住。 */
+    z-index: 1210 !important;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100dvh;
+    background: var(--dsw-alias-bg-base, #fff);
+    color: var(--dsw-alias-label-primary, inherit);
+    /* 安全区：顶部让开刘海/状态栏，底部让开手势条。 */
+    padding-top: var(--dsh-safe-area-top, env(safe-area-inset-top, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* 顶部标题栏与聊天头部同高（40px + 安全区），左中右三段：返回 / 标题 / 占位。 */
+  [data-mobile-nav="phone-access-bar"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: none;
+    height: 48px;
+    box-sizing: border-box;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
+  }
+  [data-mobile-nav="phone-access-bar"] > strong {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  [data-mobile-nav="phone-access-close"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    height: 36px;
+    padding: 0 10px 0 6px;
+    border: none;
+    border-radius: 18px;
+    background: transparent;
+    color: var(--dsw-alias-state-business-primary, #4f6ef7);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-mobile-nav="phone-access-close"]:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
+  }
+  [data-mobile-nav="phone-access-close"]:focus-visible {
+    outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
+    outline-offset: 1px;
+  }
+  /* 与返回键等宽的占位，标题才是真居中而不是被左侧键挤偏。 */
+  [data-mobile-nav="phone-access-spacer"] {
+    flex: none;
+    width: 62px;
+  }
+  /* 正文：唯一滚动容器。overscroll-behavior:contain 阻止滑到底后把滚动传给
+     底层会话列表（移动端串滚是最容易被当成"页面坏了"的细节）。 */
+  [data-mobile-nav="phone-access-body"] {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px 16px 24px;
+    box-sizing: border-box;
   }
 
   /* DSH 0.2.2 的开抽屉按钮座（leadingSeat）是 AppFrame 内的 position:absolute：
@@ -768,17 +938,34 @@ export const MOBILE_CSS = `
   }
 
   /* --- Settings dialog on mobile ---
-     Desktop: 800px two-column flex (188px nav + content). Mobile: a
+     Desktop: 800px two-column grid (212px nav rail + content). Mobile: a
      near-full-width sheet — nav tabs wrap into rows on top, option rows
-     stay horizontal (title+description left, control right). Structural
-     selectors are scoped to the unique aria-modal dialog; every
-     settings-specific rule is gated with
-     :has(> :first-child > :last-child > button) — the settings nav tab
-     list holds <button> tabs, so the transient export dialog (the same
-     primitives Modal, header(title+close)+description+body) keeps its
-     official centered card layout. Requires :has() support
-     (Chromium 105+, 2022). */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) {
+     stay horizontal (title+description left, control right).
+
+     ⚠️ 判定锚点在 0.2.3-alpha.4 换过一次（已实证）。旧写法靠位置链识别设置面板：
+       [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"]))
+     它的推导前提是「panel 的 :first-child 是导航栏、:last-child 里有 <button> 选项卡」。
+     0.2.3-alpha.4 的 SettingsPanel（dsh-client-ui-settings-general/src/client/
+     SettingsRoot.tsx:78-111）直接子元素顺序是：
+       0 div.navTitle   (settings.header slot，纯文本叶子，没有子元素)
+       1 nav.nav        (> div.navList > button.navCell...)
+       2 div.header     (> div.actions + button.close)
+       3 div.options    (settings.section.view)
+     于是 > :first-child = navTitle，> :first-child > :last-child = **null**
+     （navTitle 是纯文本叶子）→ > :first-child > :last-child > button 恒为假，
+     整段移动端设置面板规则全部落空，面板退回桌面 824px 两栏布局 —— 在 390px
+     视口下正是「挤在左侧栏那边」。真实 Chromium 158 实测该链命中数 = 0。
+
+     新锚点用官方**显式属性** data-shortcut-modal="settings"（SettingsRoot.tsx:74
+     硬编码，不是 CSS-modules 哈希，跨构建稳定），不再依赖子元素顺序。
+     同时它天然排除了导出对话框（同一个 Modal 原语，shortcutModal 为空）——
+     旧代码用 :not(:has(> :first-child > :last-child > button)) 做的事，现在由
+     锚点本身完成，判定更窄也更准。
+
+     下面凡是原「panel > :first-child」= navTitle、原「panel > :last-child」= options
+     的位置链，一律换成 > nav（导航）、> :nth-child(3)（header）、> :last-child
+     （options）这些在 0.2.3-alpha.4 下实测成立的直接子关系；CSS 解析器实测全部保留。 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] {
     position: absolute !important;
     left: 8px !important;
     /* Fixed top (no translateY): a transform on the panel combined with the
@@ -800,34 +987,39 @@ export const MOBILE_CSS = `
   }
   /* The settings sheet's dimmed mask fades in with the panel (the mask is
      the first child of the overlay that directly contains the sheet). */
-  :has(> [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"]))) > :first-child {
+  :has(> [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"]) > :first-child {
     animation: dsh-mobile-nav-fade .18s var(--ds-ease-out, ease-in-out);
   }
   @media (prefers-reduced-motion: reduce) {
-    [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])),
-    :has(> [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"]))) > :first-child {
+    [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"],
+    :has(> [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"]) > :first-child {
       animation: none !important;
     }
   }
   /* The export dialog (not the settings sheet or 0.2.2's sidebar drawer) must
-     never overflow the viewport: the official centered card can be wider than 390px. */
-  [aria-modal="true"]:not([data-dsh-sidebar-root]):not(:has(> :first-child > :last-child > button)) {
+     never overflow the viewport: the official centered card can be wider than 390px.
+     Kept as a :not() on the stable anchor so it needs no positional chain.
+
+     ⚠️ 必须再排除本插件自己的**页面级**浮层（手机访问配置页）：它同样带
+     role="dialog"/aria-modal="true"（那是它的无障碍语义，不该为了绕开这条
+     样式而摘掉），会被这条 max-width 命中 → 铺满视口的全屏页被压成
+     100vw-32，左右各露出 16px 的底层界面。页面级视图的宽度由它自己的
+     规则（width:100%）决定，这里只针对「居中小卡片」这一类。 */
+  [aria-modal="true"]:not([data-dsh-sidebar-root]):not([data-shortcut-modal="settings"]):not([data-mobile-nav="phone-access"]) {
     max-width: calc(100vw - 32px) !important;
   }
   /* Nav bar: hide the "Settings" caption (redundant on a full-width sheet)
      and wrap the tab list so every tab is visible — a horizontal scroll cut
-     the last tab ("Plugins") off with no affordance to scroll. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child {
+     the last tab ("Plugins") off with no affordance to scroll.
+     panel > nav 是导航栏本身（0.2.3-alpha.4 实测直接子元素）。 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav {
     width: 100% !important;
     flex-direction: row !important;
     align-items: center !important;
     gap: 6px !important;
     padding: 10px 12px 8px !important;
   }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :first-child {
-    display: none !important;
-  }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :last-child {
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav > :first-child {
     flex-direction: row !important;
     flex-wrap: wrap !important;
     width: 100% !important;
@@ -838,18 +1030,19 @@ export const MOBILE_CSS = `
      instead of clustering right with a dead zone on the left. The toolbar
      children carry official auto-margins that would defeat space-between,
      so neutralize them. The close button gets a round tappable base so it
-     reads as its own control, not part of the outline button. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :first-child {
+     reads as its own control, not part of the outline button.
+     panel > :nth-child(3) 是 div.header（actions + close）。 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :nth-child(3) {
     justify-content: space-between !important;
     align-items: center !important;
     padding: 0 12px !important;
     min-height: 40px !important;
   }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :first-child > * {
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :nth-child(3) > * {
     margin-left: 0 !important;
     margin-right: 0 !important;
   }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :first-child > :last-child {
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :nth-child(3) > :last-child {
     width: 32px !important;
     height: 32px !important;
     border-radius: 50% !important;
@@ -875,12 +1068,11 @@ export const MOBILE_CSS = `
     min-height: 0 !important;
   }
   /* Content: the options scroll area gets bottom breathing room so the last
-     row never sits flush against the sheet's rounded corner. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child {
+     row never sits flush against the sheet's rounded corner.
+     panel > :last-child 是 div.options（0.2.3-alpha.4 实测）。 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > :last-child {
     flex: 1 1 auto !important;
     min-height: 0 !important;
-  }
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :last-child > :last-child {
     padding: 0 12px 24px !important;
   }
 
@@ -1046,8 +1238,8 @@ export const MOBILE_CSS = `
      compact the nav tabs into an even wrap. */
 
   /* Nav tabs: a stable 3-per-row grid (two clean rows instead of a ragged
-     wrap) with tighter cells. */
-  [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :last-child {
+     wrap) with tighter cells. 目标 = panel > nav > navList。 */
+  [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav > :first-child {
     display: grid !important;
     grid-template-columns: repeat(3, 1fr) !important;
     gap: 6px !important;
@@ -1137,16 +1329,21 @@ export const MOBILE_CSS = `
      persisted, draggable position. On phones the pet is scaled down so
      it does not dominate the screen; the plugin's own drag + persist
      still work (the position itself is left alone — the mobile default
-     position is seeded via the pet API to just above the composer). */
+     position is seeded via the pet API to just above the composer).
 
-  body > [class$="_float"]:has([class$="_sprite"][role="button"]) {
+     与上面 z-index 段同一个 0.2.3-alpha.4 原因：pet 若改用 useDocumentPortal
+     挂载，它的根就会落进 [data-document-portal] wrapper 里，body > X 落空。
+     两套写法并存，新旧宿主都命中。 */
+  body > [class$="_float"]:has([class$="_sprite"][role="button"]),
+  body > [data-document-portal] > [class$="_float"]:has([class$="_sprite"][role="button"]) {
     transform: scale(.66);
     transform-origin: bottom right;
   }
   /* While a modal dialog (settings sheet / export) owns the screen the pet
      floats ABOVE it and covers the dialog content; modal semantics say the
      background is inert, so hide the pet for the modal's lifetime. */
-  body:has([aria-modal="true"]) > [class$="_float"]:has([class$="_sprite"][role="button"]) {
+  body:has([aria-modal="true"]) > [class$="_float"]:has([class$="_sprite"][role="button"]),
+  body:has([aria-modal="true"]) > [data-document-portal] > [class$="_float"]:has([class$="_sprite"][role="button"]) {
     display: none !important;
   }
 
@@ -1263,7 +1460,7 @@ export const MOBILE_CSS = `
   /* 320px-class screens: the settings nav tabs (3 columns) squeeze the
      labels; drop to 2 columns so every tab stays legible. */
   @media (max-width: 359px) {
-    [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])) > :first-child > :last-child {
+    [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] > nav > :first-child {
       grid-template-columns: repeat(2, 1fr) !important;
     }
   }
@@ -1283,7 +1480,6 @@ export const MOBILE_CSS = `
     }
   }
 }
-
 /* ---------- desktop: the mobile controls must never appear ---------- */
 
 @media (min-width: 1024px) {
@@ -1293,7 +1489,14 @@ export const MOBILE_CSS = `
   [data-mobile-nav="backdrop"],
   [data-mobile-nav="session-log"],
   [data-mobile-nav="explorer"],
+  [data-mobile-nav="menu"],
+  [data-mobile-nav="phone-access-entry"],
   [data-mobile-nav="drawer-actions"] {
+    display: none !important;
+  }
+  /* 全屏配置页在宽屏下让位给 index.jsx 的居中卡片对话框：同一份设置内容不能
+     同时出现两遍（宽屏用户会看到卡片上又叠一层全屏页）。 */
+  [data-mobile-nav="phone-access"] {
     display: none !important;
   }
 }

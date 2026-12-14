@@ -54,6 +54,38 @@ test('移动端不得具名导入 *16 图标（会让 slot 崩成 React #130）'
   }
 });
 
+// 覆盖盲区（0.2.3-alpha.4 审查发现）：上面那条只扫 client/mobile/，而
+// client/index.jsx **也从 primitives 具名导入图标**。它当时导入了
+// `IconRefreshOutline16` —— 新版 primitives 只导出 Regular/Medium 两档，
+// `*16` 那代名字 grep = 0 命中。因为有一层 `typeof === 'function'` 守卫，
+// 它不会崩，只会**静默退化成文本 ↻**（比崩溃更难发现），所以旧测试一直没拦住。
+// 这里把同一约束扩到 index.jsx：名字必须真实存在于 primitives。
+test('client/index.jsx 的 primitives 图标导入必须用真实存在的名字（不得再出现 *16）', () => {
+  const src = readFileSync(new URL('../client/index.jsx', import.meta.url), 'utf8');
+  const imports = [...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@deepseek-ai\/dsh-client-ui-primitives['"]/g)];
+  assert.ok(imports.length > 0, 'index.jsx 应当从 primitives 导入（Tooltip 等）');
+  const bad = [];
+  for (const [, names] of imports) {
+    for (const raw of names.split(',')) {
+      const name = raw.trim().split(/\s+as\s+/)[0].trim();
+      if (/^Icon\w+16$/.test(name)) bad.push(name);
+    }
+  }
+  assert.deepEqual(
+    bad,
+    [],
+    `index.jsx 导入了不存在的图标 ${bad.join(', ')} —— 新版 primitives 只有 Regular/Medium 两档，`
+    + '拿到 undefined 后会静默退化成文本兜底（不崩但样式坏掉）。请改用 IconXxxOutlineRegular。',
+  );
+  // 反向确认：现在用的名字确实带 Regular/Medium 后缀（防再次写回无后缀或 *16 形态）
+  const iconNames = imports
+    .flatMap(([, names]) => names.split(',').map((s) => s.trim().split(/\s+as\s+/)[0].trim()))
+    .filter((n) => /^Icon/.test(n));
+  for (const name of iconNames) {
+    assert.match(name, /(Regular|Medium)$/, `图标名 ${name} 应以 Regular/Medium 结尾`);
+  }
+});
+
 test('icons.ts 解析器：新名可用时取新名，只有旧名时取旧名，都没有则 undefined', async () => {
   // 解析器内部用 `primitives?.IconXxx` 属性访问 + pick()，因此可以直接用假对象
   // 验证三段逻辑，无需加载真实的 primitives 包（它依赖 clsx 等，测试环境没有）。

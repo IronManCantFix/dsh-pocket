@@ -367,6 +367,134 @@ test('body 级模态层必须高于抽屉，否则展开的侧边栏会挡住「
   );
 });
 
+// DSH 0.2.3-alpha.4 起 useDocumentPortal() 在 body 下插了一层
+// div[data-document-portal]（display:contents），真正的 overlay / menu 是**它的子元素**。
+// 于是上面那些 `body > [role="presentation"]` 直接子选择器全部落空 → 模态层退回官方
+// z-index:1000 → 被 1200 的抽屉盖住（真机表现：「弹窗挤在左侧栏」）。
+// 旧断言只检查「旧选择器字符串存在」，所以这条回归**测不出来**；这里补上 wrapper 分支。
+test('0.2.3-alpha.4 的 [data-document-portal] wrapper 内层也要抬到抽屉之上', () => {
+  const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
+  const drawerZ = Number(
+    css.slice(css.indexOf('[class*="_sidebarCol"] {')).match(/z-index:\s*(\d+)\s*!/)[1],
+  );
+  // 逐个 portal 层都要有 wrapper 分支，且 z-index 与旧分支一致（新旧宿主并存）。
+  for (const [label, sel] of [
+    ['模态层', '\\[role="presentation"\\]:has\\(\\[aria-modal="true"\\]\\)'],
+    ['dialog 模态层', '\\[role="dialog"\\]\\[aria-modal="true"\\]'],
+    ['菜单层', '\\[role="menu"\\]'],
+    ['listbox 层', '\\[role="listbox"\\]'],
+    ['tooltip 层', '\\[role="tooltip"\\]'],
+    ['alert（toast）层', '\\[role="alert"\\]'],
+  ]) {
+    const re = new RegExp(
+      `body\\s*>\\s*\\[data-document-portal\\]\\s*>\\s*${sel}[\\s\\S]{0,400}?\\{[^}]*z-index:\\s*(\\d+)\\s*!`,
+    );
+    const hit = css.match(re);
+    assert.ok(hit, `${label}缺少 [data-document-portal] wrapper 分支 —— 0.2.3-alpha.4 下会落空`);
+    assert.ok(
+      Number(hit[1]) > drawerZ,
+      `${label}的 wrapper 分支 z-index ${hit[1]} 必须高于抽屉 ${drawerZ}`,
+    );
+  }
+});
+
+// 旧代码用位置链识别设置面板：
+//   [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"]))
+// 0.2.3-alpha.4 的 SettingsPanel 子元素是 navTitle(纯文本叶子) → nav → header → options，
+// 于是 `> :first-child > :last-child` 落到 navTitle 的**不存在的子元素** → 链恒假（漏判）；
+// 而导出对话框的 content > :last-child 是含关闭按钮的 header → 链反而命中（误伤，
+// 把整段移动端 sheet 样式糊到导出卡片上）。两个方向都错，必须换成稳定锚点。
+test('设置面板不得再用 :first-child > :last-child > button 位置链（0.2.3-alpha.4 下失效且误伤）', () => {
+  const raw = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
+  // 注释里会引用旧链作为历史说明，所以先剥掉注释再匹配真正的规则文本。
+  const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(
+    !/:first-child\s*>\s*:last-child\s*>\s*button/.test(css),
+    '位置链 :first-child > :last-child > button 在 0.2.3-alpha.4 下既漏判设置面板、'
+    + '又误伤导出对话框，请改用 [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"]',
+  );
+  assert.ok(
+    /\[role="dialog"\]\[aria-modal="true"\]\[data-shortcut-modal="settings"\]/.test(css),
+    '设置面板必须用官方显式锚点 data-shortcut-modal="settings"（跨构建稳定，且天然排除导出对话框）',
+  );
+});
+
+// 嵌套 :has()（`:has(> X:has(> Y))`）是规范非法：CSS 解析器会**静默丢弃整条规则**
+// （Chromium 158 实测 CSS.supports('selector(...)') = false，querySelectorAll 抛
+// SyntaxError）。旧代码的 `:has(> [aria-modal="true"]:has(...)) > :first-child`
+// 正属此类 —— 写在那里但从未生效。这条守住「别再写回去」。
+test('CSS 不得出现嵌套 :has()（规范非法，整条规则会被解析器丢弃）', () => {
+  const raw = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
+  const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+  // 在 :has( ... ) 的括号内再出现一次 :has( 即为嵌套。
+  const nested = [];
+  const re = /:has\(/g;
+  let m;
+  while ((m = re.exec(css)) !== null) {
+    let depth = 1;
+    let i = m.index + m[0].length;
+    for (; i < css.length && depth > 0; i++) {
+      if (css.startsWith(':has(', i)) { nested.push(css.slice(m.index, i + 5)); break; }
+      if (css[i] === '(') depth += 1;
+      else if (css[i] === ')') depth -= 1;
+    }
+  }
+  assert.deepEqual(
+    nested,
+    [],
+    `发现嵌套 :has()（规范非法，规则会被静默丢弃）：${nested.join(' | ')}`,
+  );
+});
+
+// 「手机访问」全屏配置页（client/mobile/MobilePhoneAccess.tsx）。
+// 它是**页面级**视图：铺满视口、portal 到 document.body、脱离抽屉的层叠上下文。
+// 真机验证（Chromium 158 + 0.2.3-alpha.4 真实 DOM）暴露过一个具体缺陷：
+// 配置页带 role="dialog"/aria-modal="true"（无障碍语义，不该为绕开样式而摘掉），
+// 于是被「导出对话框不得溢出视口」那条 max-width: calc(100vw - 32px) 一并命中
+// → 铺满视口的全屏页被压成 100vw-32，左右各露出 16px 底层界面。
+// 这条守住「页面级浮层必须排除在居中小卡片的宽度约束之外」。
+test('手机访问配置页：铺满视口、在 body 下、且不受「导出小卡片」宽度约束', () => {
+  const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/mobile/MobilePhoneAccess.tsx', import.meta.url), 'utf8');
+
+  // 1) 页面级容器：position:fixed + inset:0 + 撑满视口
+  const pageRule = css.match(/\[data-mobile-nav="phone-access"\]\s*\{([^}]*)\}/);
+  assert.ok(pageRule, '缺少 [data-mobile-nav="phone-access"] 的页面级容器规则');
+  assert.match(pageRule[1], /position:\s*fixed/, '配置页必须是 fixed 页面级层');
+  assert.match(pageRule[1], /inset:\s*0/, '配置页必须铺满视口');
+  assert.match(pageRule[1], /width:\s*100%/, '配置页宽度必须是 100%');
+  assert.match(pageRule[1], /height:\s*100dvh/, '用 100dvh：手机地址栏收放时 100vh 会切掉底部按钮');
+  // 层级：高于抽屉（1200），与宿主模态层同档（1210）
+  assert.match(pageRule[1], /z-index:\s*1210\s*!important/, '配置页 z-index 必须是 1210（高于抽屉 1200）');
+
+  // 2) 「导出小卡片」的宽度约束必须排除配置页，否则全屏页被压窄
+  const exportRule = css.match(
+    /\[aria-modal="true"\][^{]*:not\(\[data-shortcut-modal="settings"\]\)[^{]*\{[^}]*max-width:\s*calc\(100vw - 32px\)/,
+  );
+  assert.ok(exportRule, '缺少「导出对话框不得溢出视口」的宽度约束规则');
+  assert.ok(
+    /\[aria-modal="true"\][^{]*:not\(\[data-shortcut-modal="settings"\]\):not\(\[data-mobile-nav="phone-access"\]\)/.test(css),
+    '导出小卡片的 max-width 约束必须显式排除配置页，否则全屏页被压成 100vw-32（真机复现过）',
+  );
+
+  // 3) 必须 portal 到 document.body —— 否则被困在抽屉的层叠上下文里（z-index 只对内有效）
+  assert.match(src, /createPortal|portal\(/, '配置页必须 portal，不能原地渲染在抽屉 DOM 内');
+  assert.match(src, /document\.body/, '配置页的 portal 容器必须是 document.body');
+  // portal 失败时要有降级，不能因为拿不到 react-dom 就让整个 slot 崩掉
+  assert.match(src, /createPortal === null \? node : createPortal/, 'createPortal 取不到时要降级为原地渲染，而不是抛错');
+
+  // 4) 抽屉的三条守卫都要豁免它（漏一条：点开配置页会被抽屉一起收走）
+  const overlay = readFileSync(new URL('../client/mobile/MobileNavOverlay.tsx', import.meta.url), 'utf8');
+  const guards = [...overlay.matchAll(/pageViewOwnsScreen\(\)/g)].length;
+  assert.ok(guards >= 3, `抽屉守卫要豁免配置页（Escape / 外部点击 / aria-modal 观察器），实测只接入了 ${guards} 处`);
+  assert.match(
+    overlay,
+    /node\.querySelector\(PHONE_ACCESS_SELECTOR\)\s*!==\s*null/,
+    'aria-modal 观察器要同时查「新增节点自己」和「子树里含一个」——'
+    + '配置页 portal 进 [data-document-portal] wrapper 后，新增节点往往是那层 wrapper',
+  );
+});
+
 test('会话头部放不下时横向滚动，而不是让 chip 互相压盖', () => {
   const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
   // 取「某个选择器后面第一个 { ... }」的规则体，避免整份 CSS 里别处的同名声明干扰断言。

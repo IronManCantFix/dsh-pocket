@@ -3,6 +3,7 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { MobileNavToggle } from './MobileNavToggle.tsx'
 import { MobileNavOverlay } from './MobileNavOverlay.tsx'
 import { MobileDrawerFooter } from './MobileDrawerFooter.tsx'
+import { MobilePhoneAccess } from './MobilePhoneAccess.tsx'
 import { MOBILE_CSS } from './mobile.css.ts'
 import { resolveLayout, persistLayoutFromUrl } from './layout-mode.mjs'
 import { startAddWorkspaceHider } from './add-workspace.ts'
@@ -42,8 +43,11 @@ function rafBatch(run: () => void): () => void {
  * contributes the directory toggle to the session header and the backdrop +
  * floating button to the shell overlay.
  * @param ctx - client root context.
+ * @param phoneAccess - 「手机访问」配置页的宿主回调：正文渲染 + 触发时的定位。
+ *   由 index.jsx 注入 —— 配置页正文（PocketSettingsTab）住在那里，移动端只
+ *   负责入口形态与全屏容器，避免把设置页整棵子树复制进 mobile/。
  */
-export function mobileApply(ctx): void {
+export function mobileApply(ctx, phoneAccess = {}): void {
   // 布局模式（issue #74，移植上游 018aef0）：URL 参数 > localStorage > auto(=matchMedia)。
   // desktop 模式（宽屏手机/平板强制电脑布局）下整段 mobile 效果都不挂——
   // 不加 styles、不挂 slots、不跑 effects，直接走 DSH 原生桌面 UI。
@@ -475,6 +479,20 @@ export function mobileApply(ctx): void {
       toggleSidebar: () => ctx.layout.toggleSidebar(),
     }),
   }, MobileDrawerFooter))
+
+  // 抽屉顶部的「手机访问」入口 + 它打开的全屏配置页。
+  // 桌面端由 index.jsx 的 sidebar.footer.action 入口负责（宽行 + 居中卡片），
+  // 这里注册的组件自身也会在宽屏下不挂载，两条路径互不干扰。
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay',
+    id: 'mobile-phone-access',
+    order: 20,
+    locale: NS,
+    inject: () => ({
+      renderSettings: () => phoneAccess.render?.() ?? null,
+      toggleSidebar: () => ctx.layout.toggleSidebar(),
+    }),
+  }, MobilePhoneAccess))
 }
 
 // Type-only augmentation imports: pull the layout / conversation / sidebar
