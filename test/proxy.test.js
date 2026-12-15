@@ -947,6 +947,47 @@ test('issue #242-3：protectedHost 为真而 getToken 缺失 → 一律 503，�
   }
 });
 
+test('宿主设备配对匿名端点（/pairing/*）必须绕过代理自己的访问密码', async () => {
+  const http = await import('node:http');
+  // 上游模拟宿主：记录收到的请求，确认配对端点真的被转发（而不是被代理拦下）
+  const seen = [];
+  const upstream = http.createServer((req, res) => { seen.push(req.url); res.writeHead(200); res.end('host-ok'); });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const { createPocketProxy } = await import('../lib/proxy.mjs');
+  const proxy = await createPocketProxy({
+    port: 0, host: '0.0.0.0',
+    upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '',
+    // 局域网 Host 要求 PIN：配对端点必须豁免，否则手机提交不了配对请求
+    auth: {
+      getToken: () => 'PIN123456',
+      isProtected: (host) => !(host === '127.0.0.1' || host === 'localhost' || host.startsWith('127.')),
+      sessionKey: 'k',
+    },
+  });
+  try {
+    // 用原始请求把 Host 头改成局域网 IP，模拟手机经局域网连代理
+    const raw = (method, path) => new Promise((resolve) => {
+      const req = http.request({
+        host: '127.0.0.1', port: proxy.port, path, method,
+        headers: { host: '192.168.1.50', ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) },
+      }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      req.on('error', () => resolve(0));
+      req.end();
+    });
+    assert.equal(await raw('GET', '/pairing/client.js'), 200, '配对脚本必须放行（无 PIN cookie）');
+    assert.equal(await raw('POST', '/pairing/request'), 200, '配对申请必须放行（无 PIN cookie）');
+    assert.ok(seen.includes('/pairing/client.js'), '配对脚本应转发到宿主');
+    assert.ok(seen.includes('/pairing/request'), '配对申请应转发到宿主');
+    // 反向确认：非配对路径仍被 PIN 拦下，豁免没有扩大范围
+    assert.equal(await raw('GET', '/api/whatever'), 401, '普通路径仍要求 PIN');
+    assert.equal(await raw('POST', '/dsh-pocket-ios/login'), 404, 'iOS 端点仍独立处理');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
+
 test('classifyHost（issue #66）：loopback/私网归类，陌生域名一律 public（fail closed）', async () => {
   const { classifyHost } = await import('../lib/proxy.mjs');
   // loopback：本机与 cloudflared 回连
