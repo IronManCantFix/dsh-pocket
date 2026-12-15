@@ -45,6 +45,33 @@ function ifaces(entries) {
   return Object.fromEntries(entries.map(([name, ip]) => [name, [{ address: ip, family: 'IPv4', internal: false }]]));
 }
 
+test('selectLanIPv4（issue #176）：Windows ICS / 移动热点虚拟网卡 本地连接* N 不被当物理网卡', () => {
+  // 模拟 Windows 开热点：ICS 虚拟适配器 本地连接* 2（192.168.137.1，固定保留段），
+  // 真实 WLAN 在另一私网段。ICS 网卡常排在 WLAN 之前（枚举顺序），旧实现会选到不可达的 137.1。
+  assert.equal(
+    selectLanIPv4(ifaces([
+      ['本地连接* 2', '192.168.137.1'],
+      ['WLAN', '192.168.1.50'],
+    ])),
+    '192.168.1.50',
+    'ICS 虚拟网卡不加分，真实 WLAN 胜出',
+  );
+  // ICS 排在 WLAN 之后也一样（旧实现此处会误选 137.1）
+  assert.equal(
+    selectLanIPv4(ifaces([
+      ['WLAN', '192.168.1.50'],
+      ['本地连接* 2', '192.168.137.1'],
+    ])),
+    '192.168.1.50',
+  );
+  // 只有 ICS 网卡时仍能兜底返回（不能因为排除就返回 null）
+  assert.equal(
+    selectLanIPv4(ifaces([['本地连接* 2', '192.168.137.1']])),
+    '192.168.137.1',
+    '没有别的可用网卡时仍返回唯一候选',
+  );
+});
+
 test('selectLanIPv4：排在前面的 Radmin VPN 不遮蔽 WLAN 私网地址', () => {
   assert.equal(
     selectLanIPv4(ifaces([
@@ -334,6 +361,58 @@ test('dshPortFromArgs：--port / -p / --port= 三种形式', async () => {
   assert.equal(dshPortFromArgs(['web', '-p', '3100']), 3100);
   assert.equal(dshPortFromArgs(['web', '--port=3111']), 3111, '--port= 形式');
   assert.equal(dshPortFromArgs(['web', '--port', 'abc']), 3080, '非法值回退默认');
+});
+
+// issue #254：service 卸载栅栏。dispose() 之后任何在途的 startProxy 都不能再留下
+// 游离监听器（插件已卸载、端口却被占着）——旧实现会在 await createProxy 返回后
+// 照样把 proxy 挂上并继续监听。
+test('service（issue #254）：卸载后 startProxy 不得留下游离监听器', async () => {
+  let closed = false;
+  // createProxy 注入成「异步返回」：模拟 await 期间被 dispose 的窗口
+  const internals = {
+    createProxy: async () => ({
+      port: 0,
+      close: async () => { closed = true; },
+    }),
+    startTunnel: async () => ({ url: 'http://x.test', kill: () => {} }),
+    lanIPv4: () => '192.168.1.50',
+    lanCandidates: async () => ['192.168.1.50'],
+    resolveCloudflared: () => '/bin/true',
+  };
+  const fsp = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'svc-254-'));
+  const svc = createPocketService({ dshPort: 9999, port: 0, home, internals });
+  // 先发起 startProxy（不 await，让它停在 await createProxy 上），随即卸载
+  const pending = svc.startProxy();
+  await svc.dispose();
+  let threw = false;
+  try { await pending } catch { threw = true; }
+  assert.ok(threw, 'dispose 后 startProxy 应当失败，而不是成功返回一个仍在监听的 proxy');
+  assert.equal(closed, true, '刚建的监听器必须被关掉，不能留下游离 server');
+  // 卸载后再次调用也直接拒绝
+  await assert.rejects(() => svc.startProxy());
+  await assert.rejects(() => svc.startTunnel());
+});
+
+test('自重启（issue #177）：Electron 桌面宿主里拒绝重启，不杀宿主、不拉孤儿进程', async () => {
+  const { restartHost } = await import('../lib/restart.js');
+  // 模拟 Electron 运行时：process.versions.electron 存在。
+  // 注意：守卫只在「没有测试注入 spawn」时生效（注入是单测逃生门），所以这里
+  // **不能**传 internals.spawn —— 传了就等于绕过了要测的那条守卫。
+  const desc = Object.getOwnPropertyDescriptor(process.versions, 'electron');
+  Object.defineProperty(process.versions, 'electron', { value: '33.0.0', configurable: true });
+  try {
+    const result = restartHost({});
+    assert.equal(result.helperPid, null, '不返回 helper pid');
+    assert.equal(result.error, 'desktop-host-restart-not-supported', '给出明确错误码');
+    // 没有真的 spawn / kill：函数在守卫处就返回了（否则本测试进程会被杀掉）
+    assert.ok(process.pid > 0, '当前进程仍存活（说明没走到 kill）');
+  } finally {
+    if (desc) Object.defineProperty(process.versions, 'electron', desc);
+    else delete process.versions.electron;
+  }
 });
 
 test('自重启失败：spawn 抛错 → 返回 helperPid:null 和错误', async () => {

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { PanelLeftIcon } from './icons.ts'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import { MobileIcon } from './MobileIcon.tsx'
+import { resolveMobileIcons } from './icon-compat.mjs'
 import { NS } from './locales.ts'
 import {
   DRAWER_SELECTOR,
@@ -9,6 +11,9 @@ import {
   isOverlayTap,
   navTargetFor,
 } from './nav-targets.mjs'
+
+/** 宿主图标在加载时解析一次：不同 DSH 版本的导出名不同（见 icon-compat.mjs）。 */
+const icons = resolveMobileIcons(primitives)
 
 /** Full props for the shell overlay entry. */
 export interface MobileNavOverlayProps extends PropsRuntime<'shell.overlay'>, PropsLocale<typeof NS> {
@@ -314,7 +319,7 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
           title={t('open')}
           onClick={() => toggleSidebar()}
         >
-          {PanelLeftIcon ? <PanelLeftIcon size={18} /> : '☰'}
+          <MobileIcon icon={icons.panelLeft} name="panelLeft" size={18} />
         </button>
       )}
     </>

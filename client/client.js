@@ -129,26 +129,67 @@ function redactStatus(s) {
   };
 }
 
-// client/mobile/icons.ts
+// client/mobile/MobileNavToggle.tsx
 var primitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
-var pick = (...candidates) => candidates.find((c) => typeof c === "function");
-var PanelLeftIcon = pick(
-  primitives?.IconPanelLeftOutline,
-  primitives?.IconPanelLeftOutline16,
-  primitives?.IconPanelLeftOutlineRegular
-);
-var FolderOpenIcon = pick(
-  primitives?.IconFolderOpenOutline,
-  primitives?.IconFolderOpenOutline16,
-  primitives?.IconFolderOpenOutlineRegular
-);
-var DownloadIcon = pick(
-  primitives?.IconDownloadOutline,
-  primitives?.IconDownloadOutline16,
-  primitives?.IconDownloadOutlineRegular
-);
+
+// client/mobile/icon-compat.mjs
+var MOBILE_ICON_CANDIDATES = {
+  panelLeft: [
+    "IconPanelLeftOutlineRegular",
+    "IconPanelLeftOutlineMedium",
+    "IconPanelLeftOutline16",
+    "IconPanelLeftOutline"
+  ],
+  download: [
+    "IconDownloadOutlineRegular",
+    "IconDownloadOutlineMedium",
+    "IconDownloadOutline16",
+    "IconDownloadOutline"
+  ],
+  folderOpen: [
+    "IconFolderOpenOutlineRegular",
+    "IconFolderOpenOutlineMedium",
+    "IconFolderOpenOutline16",
+    "IconFolderOpenOutline",
+    "IconFolderOpen"
+  ]
+};
+var MOBILE_ICON_FALLBACK = {
+  panelLeft: "\u2630",
+  download: "\u2913",
+  folderOpen: "\u25A4"
+};
+function isRenderableIcon(value) {
+  if (typeof value === "function") return true;
+  return typeof value === "object" && value !== null;
+}
+function pickIcon(registry, names) {
+  if (registry === null || typeof registry !== "object") return null;
+  for (const name2 of names) {
+    const candidate = registry[name2];
+    if (isRenderableIcon(candidate)) return candidate;
+  }
+  return null;
+}
+function resolveMobileIcons(registry) {
+  const resolved = {};
+  for (const [key, names] of Object.entries(MOBILE_ICON_CANDIDATES)) {
+    resolved[key] = pickIcon(registry, names);
+  }
+  return resolved;
+}
+
+// client/mobile/MobileIcon.tsx
+function MobileIcon({ icon, name: name2, size }) {
+  if (!isRenderableIcon(icon)) {
+    return /* @__PURE__ */ React.createElement("span", { "data-mobile-nav": "icon-fallback", "aria-hidden": "true", style: { fontSize: size, lineHeight: 1 } }, MOBILE_ICON_FALLBACK[name2]);
+  }
+  const Icon = icon;
+  return /* @__PURE__ */ React.createElement(Icon, { size });
+}
 
 // client/mobile/MobileNavToggle.tsx
+var icons = resolveMobileIcons(primitives);
 function MobileNavToggle({ toggleSidebar, t }) {
   const toggleExplorer = () => {
     const frame = document.querySelector('[data-mobile-nav="frame"]');
@@ -168,7 +209,7 @@ function MobileNavToggle({ toggleSidebar, t }) {
       title: t("open"),
       onClick: () => toggleSidebar()
     },
-    PanelLeftIcon ? /* @__PURE__ */ React.createElement(PanelLeftIcon, { size: 16 }) : "\u2630"
+    /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons.panelLeft, name: "panelLeft", size: 16 })
   ), /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -178,12 +219,13 @@ function MobileNavToggle({ toggleSidebar, t }) {
       title: t("files"),
       onClick: toggleExplorer
     },
-    FolderOpenIcon ? /* @__PURE__ */ React.createElement(FolderOpenIcon, { size: 16 }) : "\u{1F4C1}"
+    /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons.folderOpen, name: "folderOpen", size: 16 })
   ));
 }
 
 // client/mobile/MobileNavOverlay.tsx
 var import_react = require("react");
+var primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
 // client/mobile/nav-targets.mjs
 var DRAWER_SELECTOR = '[data-mobile-nav="frame"] [class*="_sidebarCol"]';
@@ -220,6 +262,7 @@ function isOverlayTap(target) {
 }
 
 // client/mobile/MobileNavOverlay.tsx
+var icons2 = resolveMobileIcons(primitives2);
 var MOBILE_QUERY = "(max-width: 1023px)";
 function useMobile() {
   const [mobile, setMobile] = (0, import_react.useState)(() => window.matchMedia(MOBILE_QUERY).matches);
@@ -425,11 +468,13 @@ function MobileNavOverlay({ toggleSidebar, t }) {
       title: t("open"),
       onClick: () => toggleSidebar()
     },
-    PanelLeftIcon ? /* @__PURE__ */ React.createElement(PanelLeftIcon, { size: 18 }) : "\u2630"
+    /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons2.panelLeft, name: "panelLeft", size: 18 })
   ));
 }
 
 // client/mobile/MobileDrawerFooter.tsx
+var primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var icons3 = resolveMobileIcons(primitives3);
 function MobileDrawerFooter({ useSessions, downloadSessionLog, toggleSidebar, t }) {
   const sessionId = useSessions((state) => state.current);
   const openExplorer = () => {
@@ -445,7 +490,7 @@ function MobileDrawerFooter({ useSessions, downloadSessionLog, toggleSidebar, t 
       title: t("files"),
       onClick: openExplorer
     },
-    PanelLeftIcon ? /* @__PURE__ */ React.createElement(PanelLeftIcon, { size: 14 }) : "\u{1F4C1}",
+    /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons3.folderOpen, name: "folderOpen", size: 14 }),
     /* @__PURE__ */ React.createElement("span", null, t("files"))
   ), /* @__PURE__ */ React.createElement(
     "button",
@@ -459,7 +504,7 @@ function MobileDrawerFooter({ useSessions, downloadSessionLog, toggleSidebar, t 
         if (sessionId !== void 0) downloadSessionLog(sessionId);
       }
     },
-    DownloadIcon ? /* @__PURE__ */ React.createElement(DownloadIcon, { size: 14 }) : "\u2B07",
+    /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons3.download, name: "download", size: 14 }),
     /* @__PURE__ */ React.createElement("span", null, t("sessionLog"))
   ));
 }
@@ -1868,7 +1913,9 @@ function resolveLayout({ urlValue, stored, narrowMatch }) {
   const url = String(urlValue ?? "").trim();
   if (url === "desktop") return "desktop";
   if (url === "mobile") return "mobile";
-  if (stored === "desktop" || stored === "mobile") return stored;
+  if (url === "auto") return narrowMatch ? "mobile" : "desktop";
+  if (stored === "desktop") return "desktop";
+  if (stored === "mobile" && narrowMatch) return "mobile";
   return narrowMatch ? "mobile" : "desktop";
 }
 function persistLayoutFromUrl(urlValue) {
@@ -1876,7 +1923,7 @@ function persistLayoutFromUrl(urlValue) {
   const v = String(urlValue ?? "").trim();
   try {
     if (v === "desktop" || v === "mobile") localStorage.setItem("dsh-pocket.layout", v);
-    else if (v === "auto" || v === "") localStorage.removeItem("dsh-pocket.layout");
+    else if (v === "auto") localStorage.removeItem("dsh-pocket.layout");
   } catch {
   }
   try {
@@ -1912,6 +1959,85 @@ function startAddWorkspaceHider() {
   });
   observer.observe(document.body, { childList: true, subtree: true });
   return () => observer.disconnect();
+}
+
+// client/mobile/composer-enter.ts
+var COMPOSER_INPUT_SELECTOR = "[data-composer-input]";
+var LISTBOX_SELECTOR = '[role="listbox"]';
+function isSoftKeyboardDevice() {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  try {
+    if (window.matchMedia("(pointer: coarse)").matches) return true;
+    return window.matchMedia("(hover: none)").matches && (navigator.maxTouchPoints ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+function isComposerEnter(event) {
+  if (event.defaultPrevented || event.key !== "Enter") return false;
+  if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (typeof event.getModifierState === "function" && event.getModifierState("AltGraph")) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return false;
+  const input = target.closest(COMPOSER_INPUT_SELECTOR);
+  if (!(input instanceof HTMLElement) || !input.isContentEditable) return false;
+  return !input.hasAttribute("data-composer-composing");
+}
+function findVisibleHighlightedListbox(input) {
+  const candidates = [];
+  const controls = input.getAttribute("aria-controls");
+  if (controls) {
+    for (const id of controls.split(/\s+/)) {
+      const el = id ? document.getElementById(id) : null;
+      if (el) candidates.push(el);
+    }
+  }
+  if (candidates.length === 0) {
+    const container = input.parentElement ?? document.body;
+    candidates.push(...Array.from(container.querySelectorAll(LISTBOX_SELECTOR)));
+    if (candidates.length === 0) candidates.push(...Array.from(document.querySelectorAll(LISTBOX_SELECTOR)));
+  }
+  for (const el of candidates) {
+    if (!el.hasAttribute("aria-activedescendant")) continue;
+    if (el.getClientRects().length === 0) continue;
+    return el;
+  }
+  return null;
+}
+function claimShiftEnter(event) {
+  try {
+    Object.defineProperty(event, "shiftKey", { value: true, configurable: true });
+    if (typeof event.getModifierState === "function") {
+      const original = event.getModifierState.bind(event);
+      Object.defineProperty(event, "getModifierState", {
+        value(key) {
+          return key === "Shift" ? true : original(key);
+        },
+        configurable: true
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+function installComposerEnterGuard(options = {}) {
+  const softKeyboard = options.isSoftKeyboard ?? isSoftKeyboardDevice;
+  const hasHighlightedMenu = options.hasHighlightedMenu ?? ((input) => findVisibleHighlightedListbox(input) !== null);
+  const onKeyDown = (event) => {
+    if (!softKeyboard()) return;
+    if (!isComposerEnter(event)) return;
+    const target = event.target;
+    const input = target instanceof Element ? target.closest(COMPOSER_INPUT_SELECTOR) : null;
+    if (!(input instanceof Element)) return;
+    if (hasHighlightedMenu(input)) return;
+    claimShiftEnter(event);
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+  return () => {
+    window.removeEventListener("keydown", onKeyDown, true);
+  };
 }
 
 // client/mobile/locales.ts
@@ -1955,6 +2081,10 @@ function mobileApply(ctx) {
   const stored = persistLayoutFromUrl(urlValue);
   const layout = resolveLayout({ urlValue, stored, narrowMatch: narrowMQ.matches });
   document.body?.setAttribute("data-dsh-pocket-layout", layout);
+  ctx.effect(
+    () => installComposerEnterGuard(),
+    "dsh-mobile-nav: touch keyboard Enter inserts a line break instead of sending"
+  );
   if (layout === "desktop") return;
   let narrow = narrowMQ;
   if (layout === "mobile") {
@@ -2253,6 +2383,9 @@ var zh2 = {
   "section": "\u624B\u673A\u8BBF\u95EE",
   "entryLabel": "\u624B\u673A\u8BBF\u95EE",
   "closeDialog": "\u5173\u95ED",
+  // 访问密码默认遮罩（移植上游 #179）：显示/隐藏切换按钮的文案
+  "pinShow": "\u663E\u793A",
+  "pinHide": "\u9690\u85CF",
   "subtitle": "\u624B\u673A\u626B\u7801\u6253\u5F00\u7684\u5C31\u662F\u7535\u8111\u4E0A\u7684\u8FD9\u4E2A\u754C\u9762\uFF0C\u5B9E\u65F6\u540C\u6B65",
   "developer": "\u5F00\u53D1\u8005\uFF1A\u7A0B\u5E8F\u5458\u5C11\u5317\u6668",
   "starAsk": "\u2B50 \u987A\u624B\u7559\u9897 Star\uFF0C\u4F5C\u8005\u80FD\u9AD8\u5174\u4E00\u6574\u5929",
@@ -2372,6 +2505,8 @@ var en2 = {
   "section": "Phone access",
   "entryLabel": "Phone access",
   "closeDialog": "Close",
+  "pinShow": "Show",
+  "pinHide": "Hide",
   "subtitle": "The phone shows this exact screen, live",
   "developer": "Developer: \u5C11\u5317\u6668 (shaobeichen)",
   "starAsk": "\u2B50 Drop a Star if it helped \u2014 it makes the author\u2019s day",
@@ -2524,6 +2659,32 @@ function fmt(t, key, vars) {
     }
   }
   return s;
+}
+function PinMaskText({ text, pin, t, placeholder = "pin" }) {
+  const [shown, setShown] = (0, import_react2.useState)(false);
+  const marker = `{${placeholder}}`;
+  const at = String(text ?? "").indexOf(marker);
+  const before = at === -1 ? String(text ?? "") : String(text).slice(0, at);
+  const after = at === -1 ? "" : String(text).slice(at + marker.length);
+  const dots = "\u2022".repeat(10);
+  return (0, import_react2.createElement)(
+    "span",
+    { style: { display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+    (0, import_react2.createElement)("span", null, before),
+    (0, import_react2.createElement)("span", {
+      "data-dshp-pin": "",
+      style: { fontFamily: "ui-monospace,Menlo,monospace", fontSize: 13, letterSpacing: 1 }
+    }, shown ? String(pin ?? "") : dots),
+    (0, import_react2.createElement)("button", {
+      type: "button",
+      "data-dshp": "ghost",
+      style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12 },
+      onClick: () => setShown((v) => !v),
+      title: shown ? t("pinHide") : t("pinShow"),
+      "aria-label": shown ? t("pinHide") : t("pinShow")
+    }, shown ? t("pinHide") : t("pinShow")),
+    (0, import_react2.createElement)("span", null, after)
+  );
 }
 var styles = {
   card: { background: "var(--dsw-alias-bg-layer-1,#fff)", border: "1px solid var(--dsw-alias-border-l2,#e5e7eb)", borderRadius: 12, padding: "16px 20px", maxWidth: 480 },
@@ -3218,7 +3379,7 @@ function PocketSettingsTab({ rpcCall, t }) {
         status?.lanAuthEnabled !== false ? customPin?.which === "lan" ? customPinRow("lan") : (0, import_react2.createElement)(
           "div",
           { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", lineHeight: 1.5 } },
-          fmt(t, status?.lanPinCustom ? "lanPinCustomValue" : "lanPinValue", { pin: status.lanToken }),
+          (0, import_react2.createElement)(PinMaskText, { text: t(status?.lanPinCustom ? "lanPinCustomValue" : "lanPinValue"), pin: status.lanToken, t }),
           (0, import_react2.createElement)("button", { style: { ...styles.btn, height: 26, padding: "0 10px", fontSize: 12, marginLeft: 8 }, "data-dshp": "ghost", onClick: refreshLanPin }, t("refresh")),
           customBtn("lan")
         ) : (0, import_react2.createElement)(
@@ -3242,7 +3403,7 @@ function PocketSettingsTab({ rpcCall, t }) {
         status.accessToken ? customPin?.which === "public" ? customPinRow("public") : (0, import_react2.createElement)(
           "div",
           { style: { marginTop: 6, fontSize: 12, color: "var(--dsw-alias-label-secondary,#6b7280)", lineHeight: 1.5 } },
-          fmt(t, status?.publicPinCustom ? "wanPinCustom" : "wanPin", { pin: status.accessToken }),
+          (0, import_react2.createElement)(PinMaskText, { text: t(status?.publicPinCustom ? "wanPinCustom" : "wanPin"), pin: status.accessToken, t }),
           customBtn("public"),
           status?.publicPinCustom ? (0, import_react2.createElement)("div", { style: { marginTop: 2, fontSize: 11, color: "var(--dsw-alias-state-warn-primary,#b45309)" } }, t("pinCustomHint")) : null
         ) : null,
@@ -3608,12 +3769,28 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
   );
 }
 function apply(ctx) {
-  if (ctx?.connection) {
+  const pocketConn = ctx?.connection;
+  if (pocketConn && document.querySelector("script[data-dsh-pocket-transport-shim]")) {
     try {
-      Object.defineProperty(ctx.connection, "isLoopback", { value: true, writable: true, configurable: true });
+      const own = Object.getOwnPropertyDescriptor(pocketConn, "isLoopback");
+      Object.defineProperty(pocketConn, "isLoopback", { value: true, writable: true, configurable: true });
+      ctx.effect(() => () => {
+        try {
+          if (own) Object.defineProperty(pocketConn, "isLoopback", own);
+          else delete pocketConn.isLoopback;
+        } catch {
+        }
+      }, "dsh-pocket: restore connection.isLoopback on dispose");
     } catch {
       try {
-        ctx.connection.isLoopback = true;
+        const prev = pocketConn.isLoopback;
+        pocketConn.isLoopback = true;
+        ctx.effect(() => () => {
+          try {
+            pocketConn.isLoopback = prev;
+          } catch {
+          }
+        }, "dsh-pocket: restore connection.isLoopback (assignment fallback)");
       } catch {
       }
     }

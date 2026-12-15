@@ -64,6 +64,46 @@ function fmt(t, key, vars) {
   return s;
 }
 
+/**
+ * 访问密码默认遮罩（移植上游 #179）：默认显示 10 个圆点，点「显示/隐藏」切明文。
+ * 防肩窥与截屏泄露 —— 手机访问配置页常被摊在屏幕上给人看，明文 PIN 太扎眼。
+ *
+ * 为什么不是上游那样「整行替换成 PinMask」：本 fork 的密码文案是带 `{pin}` 占位符
+ * 的整句（如「🔐 访问密码：{pin}（手机打开需输入）」），直接把整句换成 PinMask 会
+ * 丢掉上下文说明。这里改成**按占位符把文案拆成前后两段**，把 PinMask 嵌在中间，
+ * 既保留完整说明、又只遮住密码本身。
+ *
+ * @param {object} props
+ * @param {string} props.text - 已含 `{pin}` 的完整文案模板（**未**替换 pin）。
+ * @param {string} props.pin - 真实 PIN。
+ * @param {Function} props.t - 翻译函数（取 pinShow / pinHide）。
+ * @param {string} [props.placeholder] - 文案里的占位符名，默认 `pin`。
+ */
+function PinMaskText({ text, pin, t, placeholder = 'pin' }) {
+  const [shown, setShown] = useState(false);
+  const marker = `{${placeholder}}`;
+  const at = String(text ?? '').indexOf(marker);
+  const before = at === -1 ? String(text ?? '') : String(text).slice(0, at);
+  const after = at === -1 ? '' : String(text).slice(at + marker.length);
+  const dots = '\u2022'.repeat(10);
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+    h('span', null, before),
+    h('span', {
+      'data-dshp-pin': '',
+      style: { fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 13, letterSpacing: 1 },
+    }, shown ? String(pin ?? '') : dots),
+    h('button', {
+      type: 'button',
+      'data-dshp': 'ghost',
+      style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12 },
+      onClick: () => setShown((v) => !v),
+      title: shown ? t('pinHide') : t('pinShow'),
+      'aria-label': shown ? t('pinHide') : t('pinShow'),
+    }, shown ? t('pinHide') : t('pinShow')),
+    h('span', null, after),
+  );
+}
+
 // 官方 DeepSeek Harness 设计系统（dsh-client-ui-theme design-platform.css）：
 // 按钮 md=36px 胶囊形 / sm=28px；品牌色 --dsw-alias-brand-primary；
 // hover 走 --dsw-alias-button-*-hover；间距 4px 栅格；正文 13px。
@@ -791,7 +831,7 @@ function PocketSettingsTab({ rpcCall, t }) {
             ? (customPin?.which === 'lan'
                 ? customPinRow('lan')
                 : h('div', { style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', lineHeight: 1.5 } },
-                  fmt(t, status?.lanPinCustom ? 'lanPinCustomValue' : 'lanPinValue', { pin: status.lanToken }),
+                  h(PinMaskText, { text: t(status?.lanPinCustom ? 'lanPinCustomValue' : 'lanPinValue'), pin: status.lanToken, t }),
                   h('button', { style: { ...styles.btn, height: 26, padding: '0 10px', fontSize: 12, marginLeft: 8 }, 'data-dshp': 'ghost', onClick: refreshLanPin }, t('refresh')),
                   customBtn('lan'),
                 ))
@@ -813,7 +853,7 @@ function PocketSettingsTab({ rpcCall, t }) {
             ? (customPin?.which === 'public'
                 ? customPinRow('public')
                 : h('div', { style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary,#6b7280)', lineHeight: 1.5 } },
-                  fmt(t, status?.publicPinCustom ? 'wanPinCustom' : 'wanPin', { pin: status.accessToken }),
+                  h(PinMaskText, { text: t(status?.publicPinCustom ? 'wanPinCustom' : 'wanPin'), pin: status.accessToken, t }),
                   customBtn('public'),
                   status?.publicPinCustom ? h('div', { style: { marginTop: 2, fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b45309)' } }, t('pinCustomHint')) : null,
                 ))
@@ -1156,17 +1196,38 @@ function PocketEntryButton({ rpcCall, t, wide = true }) {
 }
 
 export function apply(ctx) {
-  // 兜底：确保 connection.isLoopback 为 true（issue #58）。
-  // 经代理（局域网 IP / 隧道域名）打开时，客户端认为自己是「非本机」，设置/模型平面
-  // 会显示「此浏览器不可用」。宿主侧的特权栅栏由 lib/proxy.mjs 的 loopbackAuthority
-  // 改写 Host/Origin/Referer/Sec-Fetch-Site 解决，这里只补客户端这一层的判定。
-  // 注：上游用「代理注入 __ModuleLoader__ 补丁」实现同一目的的路子已在 #105 撤销
-  // （与新版 DSH Desktop 客户端运行时不兼容，会导致 BootHandoff 阶段白屏），故不采用。
-  if (ctx?.connection) {
+  // connection.isLoopback 兜底（issue #58 / #255）。
+  // 注：代理注入的 loopback 补丁（proxy.mjs LOOPBACK_ENV_PATCH）已在 #105 移除——
+  // 它与 DSH Desktop 2.0.4+ 客户端运行时不兼容，会令 BootHandoff 阶段白屏。
+  //
+  // #255：这段改写必须只作用于**经代理打开**的页面。宿主的 isLoopback 由页面地址
+  // 决定、整页生命周期固定，别的插件会把它当「这是本机页面」的事实来用——无条件
+  // 改 true 会污染用户经局域网 IP / 反代直开 dsh web 的页面，停用插件后也不还原。
+  // 经代理的页面由页内 TRANSPORT_API_CLIENT_SHIM 补 ownsHost: true（宿主据此自己算
+  // isLoopback，且比本插件 apply 早，#100），所以这里只是旧宿主的兜底：用页内
+  // shim 标记识别代理页面，保留最近一次描述符，卸载时精确还原。
+  const pocketConn = ctx?.connection;
+  if (pocketConn && document.querySelector('script[data-dsh-pocket-transport-shim]')) {
     try {
-      Object.defineProperty(ctx.connection, 'isLoopback', { value: true, writable: true, configurable: true });
+      const own = Object.getOwnPropertyDescriptor(pocketConn, 'isLoopback');
+      Object.defineProperty(pocketConn, 'isLoopback', { value: true, writable: true, configurable: true });
+      ctx.effect(() => () => {
+        try {
+          if (own) Object.defineProperty(pocketConn, 'isLoopback', own);
+          else delete pocketConn.isLoopback;
+        } catch { /* 忽略 */ }
+      }, 'dsh-pocket: restore connection.isLoopback on dispose');
     } catch {
-      try { ctx.connection.isLoopback = true; } catch { /* 忽略 */ }
+      // defineProperty 失败的典型场景：自有属性 non-configurable 但 writable
+      //（要求 configurable:true 的 defineProperty 会抛，赋值却可行）。这条回退
+      // 同样要留还原路径——否则插件启停一轮后 isLoopback 留下脏值（评审发现）。
+      try {
+        const prev = pocketConn.isLoopback;
+        pocketConn.isLoopback = true;
+        ctx.effect(() => () => {
+          try { pocketConn.isLoopback = prev; } catch { /* 忽略 */ }
+        }, 'dsh-pocket: restore connection.isLoopback (assignment fallback)');
+      } catch { /* 连赋值都失败（只读 getter）→ 放弃兜底，不改宿主状态 */ }
     }
   }
 

@@ -14,10 +14,44 @@ test('resolveLayout: URL mobile 优先于一切（含宽屏）', () => {
   assert.equal(resolveLayout({ urlValue: 'mobile', stored: 'desktop', narrowMatch: false }), 'mobile');
 });
 
-test('resolveLayout: URL auto / 空 → 退到 localStorage', () => {
-  assert.equal(resolveLayout({ urlValue: 'auto', stored: 'desktop', narrowMatch: true }), 'desktop');
-  assert.equal(resolveLayout({ urlValue: '', stored: 'mobile', narrowMatch: false }), 'mobile');
+test('resolveLayout: URL auto 无视已存偏好（#251）', () => {
+  // 显式 ?dsh-layout=auto 语义高于一切：无视已存偏好、直接按视口走。
+  assert.equal(resolveLayout({ urlValue: 'auto', stored: 'desktop', narrowMatch: true }), 'mobile');
+  assert.equal(resolveLayout({ urlValue: 'auto', stored: 'desktop', narrowMatch: false }), 'desktop');
   assert.equal(resolveLayout({ urlValue: 'auto', stored: 'invalid', narrowMatch: true }), 'mobile');
+});
+
+test('resolveLayout: 无 URL 参数时用已存偏好；mobile 只对窄屏生效（#228/#251）', () => {
+  // 存过 desktop：任何视口都尊重（#74 主场景）
+  assert.equal(resolveLayout({ urlValue: '', stored: 'desktop', narrowMatch: true }), 'desktop');
+  // 存过 mobile：只在当前视口确实窄屏时生效 —— 宽屏浏览器误存 mobile 不应被永久钉住
+  assert.equal(resolveLayout({ urlValue: '', stored: 'mobile', narrowMatch: true }), 'mobile');
+  assert.equal(resolveLayout({ urlValue: '', stored: 'mobile', narrowMatch: false }), 'desktop');
+  // 非法值忽略
+  assert.equal(resolveLayout({ urlValue: '', stored: 'invalid', narrowMatch: true }), 'mobile');
+});
+
+test('persistLayoutFromUrl: 无 URL 参数不再清掉已存偏好（#251）', () => {
+  // 用内存 stub 模拟 localStorage
+  const store = new Map([['dsh-pocket.layout', 'desktop']]);
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  try {
+    // 普通访问（无参数）：保留已存偏好 —— 旧实现会 removeItem，导致「下次无参数也走同样布局」从未生效
+    assert.equal(persistLayoutFromUrl(''), 'desktop', '无参数访问应保留已存偏好');
+    assert.equal(store.get('dsh-pocket.layout'), 'desktop');
+    // 显式 ?auto 仍可清除
+    assert.equal(persistLayoutFromUrl('auto'), '', '显式 auto 应清除偏好');
+    assert.equal(store.has('dsh-pocket.layout'), false);
+    // 显式 desktop/mobile 写入
+    assert.equal(persistLayoutFromUrl('mobile'), 'mobile');
+    assert.equal(persistLayoutFromUrl('desktop'), 'desktop');
+  } finally {
+    delete globalThis.localStorage;
+  }
 });
 
 test('resolveLayout: 都无 → 按 matchMedia 决定', () => {

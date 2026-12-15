@@ -866,6 +866,87 @@ test('advancedNoticeScript：注入 advanced 模式提示覆盖层（issue #19�
 
 // ---------- Host 信任边界（issue #66：fail closed） ----------
 
+// issue #242：RFC 7230 逐跳头必须剥离。`Trailer` 不剥会让 Node 的 http 客户端抛
+// ERR_HTTP_TRAILER_INVALID —— 一个带 Trailer 头的原始请求就能打挂整个代理进程
+// （默认 loopback 入口免密可达，所以是真实 DoS 面）。
+test('issue #242：转发前剥离逐跳头，带 Trailer 的请求不再打挂代理', async () => {
+  const http = await import('node:http');
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    seen.push({ url: req.url, headers: { ...req.headers } });
+    res.writeHead(200); res.end('ok');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const { createPocketProxy } = await import('../lib/proxy.mjs');
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '',
+  });
+  try {
+    const base = `http://127.0.0.1:${proxy.port}`;
+    // 用**原始 socket** 发一个带 Trailer 头的请求：Node 的 http.request 客户端自己
+    // 就会拒绝这种组合（ERR_HTTP_TRAILER_INVALID），复现不了服务端的崩溃；真正
+    // 的攻击面是外部原始请求，所以这里直接写字节。
+    const net = await import('node:net');
+    const raw = await new Promise((resolve, reject) => {
+      const sock = net.connect(proxy.port, '127.0.0.1', () => {
+        sock.write('GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive, x-secret-hop\r\nx-secret-hop: 1\r\nTrailer: X-Foo\r\nx-keep: yes\r\n\r\n');
+      });
+      let buf = '';
+      sock.on('data', (c) => { buf += c.toString(); });
+      sock.on('end', () => resolve(buf));
+      sock.on('close', () => resolve(buf));
+      sock.on('error', reject);
+      setTimeout(() => { sock.destroy(); resolve(buf); }, 1500);
+    });
+    assert.match(raw, /^HTTP\/1\.1 200/, '带 Trailer 的请求不得崩，应正常转发');
+    const last = seen.at(-1);
+    assert.equal(last.headers.trailer, undefined, 'trailer 必须被剥离');
+    assert.equal(last.headers['x-secret-hop'], undefined, 'Connection 点名的头也要剥');
+    assert.equal(last.headers['x-keep'], 'yes', '普通头照常转发');
+    // 代理进程仍存活
+    const again = await fetch(base + '/y');
+    assert.equal(again.status, 200);
+    await again.body?.cancel();
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
+
+// issue #242-3：受保护 Host 却拿不到可校验 token 时**必须 fail closed**。
+// 旧写法 `if (protectedHost && token) {...}` 在 token 为空时整个认证分支被跳过，
+// 请求直接转发到上游 —— 等于「配置坏了就免密」。
+test('issue #242-3：protectedHost 为真而 getToken 缺失 → 一律 503，不放行到上游', async () => {
+  const http = await import('node:http');
+  const seen = [];
+  const upstream = http.createServer((req, res) => { seen.push(req.url); res.writeHead(200); res.end('ok'); });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const { createPocketProxy } = await import('../lib/proxy.mjs');
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1',
+    upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '',
+    // 故意只给 isProtected、不给 getToken：受保护但无凭据可校验
+    auth: { isProtected: () => true, sessionKey: 'k' },
+  });
+  try {
+    const base = `http://127.0.0.1:${proxy.port}`;
+    const res = await fetch(base + '/');
+    assert.equal(res.status, 503, '无 token 的受保护 Host 必须 503');
+    assert.equal(seen.length, 0, '不得转发到上游（否则等于免密放行）');
+    await res.body?.cancel();
+    const api = await fetch(base + '/api/x', { headers: { accept: 'application/json' } });
+    assert.equal(api.status, 503, 'API 请求同样 503');
+    await api.body?.cancel();
+    assert.equal(seen.length, 0, 'API 也未放行');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
+
 test('classifyHost（issue #66）：loopback/私网归类，陌生域名一律 public（fail closed）', async () => {
   const { classifyHost } = await import('../lib/proxy.mjs');
   // loopback：本机与 cloudflared 回连
@@ -875,7 +956,10 @@ test('classifyHost（issue #66）：loopback/私网归类，陌生域名一律 p
   assert.equal(classifyHost('127.0.0.1:3081'), 'loopback');
   assert.equal(classifyHost('[::1]:3081'), 'loopback');
   assert.equal(classifyHost('0.0.0.0'), 'loopback');
-  assert.equal(classifyHost(''), 'loopback');
+  // 无 Host / 全局 IPv6 字面量 → public（issue #242-1：fail closed）。
+  // 此前兜底成 loopback 与「fail closed」相反 —— loopback 源 + 伪造 Host 可跳过公网密码。
+  assert.equal(classifyHost(''), 'public');
+  assert.equal(classifyHost('2606:4700::1'), 'public', '任意全局 IPv6 不再判成本机');
   // lan：RFC1918 私网 / IPv6 ULA / mDNS / NetBIOS 单标签名
   assert.equal(classifyHost('192.168.1.5:3081'), 'lan');
   assert.equal(classifyHost('10.0.0.2'), 'lan');
@@ -905,8 +989,12 @@ test('upstreamPathWithLaunchToken（issue #77）：首屏根路径补 token，�
   assert.equal(upstreamPathWithLaunchToken('/', 'GET', undefined, TOK), `/?token=${TOK}`, '根路径补 token');
   assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'other=1', TOK), `/?token=${TOK}`, '无会话 cookie 也补');
   assert.equal(upstreamPathWithLaunchToken('/?x=1', 'GET', undefined, TOK), `/?x=1&token=${TOK}`, '保留原有 query');
-  // 已有会话 cookie → 不补（否则上游 303 会死循环）
-  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-abc=xyz', TOK), '/', '有会话 cookie 不补');
+  // 已有**当前会话** cookie → 不补（否则上游 303 会死循环）。
+  // #239：必须把「学到的名字」或「按 authority 算出的名字」传进去，否则在
+  // 还没学到名字时会被当成 stale cookie → 一律补 token 走一次握手。
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-abc=xyz', TOK, new Set(['dsh-auth-abc'])), '/', '有当前会话 cookie 不补');
+  // 未传任何候选名（学不到、也算不出）→ 补 token 走一次握手（#239 死锁修复）
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-abc=xyz', TOK), `/?token=${TOK}`, '无候选名时补 token');
   // 非根路径 / 非 GET → 不补
   assert.equal(upstreamPathWithLaunchToken('/api/events.mux', 'GET', undefined, TOK), '/api/events.mux', 'API 路径不补');
   assert.equal(upstreamPathWithLaunchToken('/', 'POST', undefined, TOK), '/', '非 GET 不补');
@@ -1296,20 +1384,29 @@ test('issue #81: 其他 403 文本（非 forbidden）不误判为桌面门禁', 
 
 // ---------- issue #185：按「当前上游」的 cookie 名判定会话（上游 7b7cc7f） ----------
 
-test('issue #185：hasUsableAuthCookie 只认学到的当前 cookie 名，未学到时退回旧行为', () => {
+test('issue #185 + #239：hasUsableAuthCookie 只认当前 cookie 名，未学到名字时不再退回前缀判断', () => {
   assert.equal(hasUsableAuthCookie(undefined, null), false);
   assert.equal(hasUsableAuthCookie('foo=1', new Set(['dsh-auth-current'])), false);
-  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', null), true, '没学到名字 → 完全退回前缀判断');
-  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', new Set()), true, '空集合同理（避免 303 死循环）');
+  // #239 关键修复：候选集为空时**返回 false**（旧实现 return true 会造成重启死锁）。
+  // 旧行为「没学到名字 → 完全退回前缀判断」会把 stale cookie 当已登录 → 不补 token
+  // → 上游回 200 登录页（非 401）→ 既学不到 cookie 名、也没有 401 触发重握手 → 死锁。
+  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', null), false, '未学到名字时不得信任 stale cookie（#239）');
+  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', new Set()), false, '空集合同理');
   assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', new Set(['dsh-auth-current'])), false, '旧端口残留 cookie 不算已登录');
   assert.equal(hasUsableAuthCookie('dsh_pocket_token=x; dsh-auth-current=1', new Set(['dsh-auth-current'])), true);
+  // 按 authority 算出的候选名同样算命中（#239）
+  assert.equal(hasUsableAuthCookie('dsh-auth-current=1', new Set(), 'dsh-auth-current'), true, '算出的候选名命中');
+  assert.equal(hasUsableAuthCookie('dsh-auth-other=1', new Set(), 'dsh-auth-current'), false, '对不上候选名则不算');
 });
 
-test('issue #185：旧 authority 的 cookie 不再阻止补 launch token', () => {
+test('issue #185 + #239：旧 authority 的 cookie 不再阻止补 launch token', () => {
   const names = new Set(['dsh-auth-current']);
   assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-OLDPORT=stale', 'TOK', names), '/?token=TOK');
   assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-current=1', 'TOK', names), '/');
-  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-OLDPORT=stale', 'TOK'), '/', '未学到名字时行为零变化');
+  // #239：未学到名字且没有算出的候选名 → 补 token 走一次握手（打破死锁）
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-OLDPORT=stale', 'TOK'), '/?token=TOK', '未学到名字时补 token（#239 死锁修复）');
+  // 给了算出的候选名且命中 → 不补
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-current=1', 'TOK', new Set(), 'dsh-auth-current'), '/');
   assert.equal(upstreamPathWithLaunchToken('/?dsh-pocket-auth=1', 'GET', 'dsh-auth-current=1', 'TOK', names), '/?dsh-pocket-auth=1&token=TOK', 'force 仍优先');
 });
 

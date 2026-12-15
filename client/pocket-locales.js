@@ -7,6 +7,9 @@ export const zh = {
   'section': '手机访问',
   'entryLabel': '手机访问',
   'closeDialog': '关闭',
+  // 访问密码默认遮罩（移植上游 #179）：显示/隐藏切换按钮的文案
+  'pinShow': '显示',
+  'pinHide': '隐藏',
   'subtitle': '手机扫码打开的就是电脑上的这个界面，实时同步',
   'developer': '开发者：程序员少北晨',
   'starAsk': '⭐ 顺手留颗 Star，作者能高兴一整天',
@@ -128,6 +131,8 @@ export const en = {
   'section': 'Phone access',
   'entryLabel': 'Phone access',
   'closeDialog': 'Close',
+  'pinShow': 'Show',
+  'pinHide': 'Hide',
   'subtitle': 'The phone shows this exact screen, live',
   'developer': 'Developer: 少北晨 (shaobeichen)',
   'starAsk': '⭐ Drop a Star if it helped — it makes the author’s day',
