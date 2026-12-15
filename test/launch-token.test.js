@@ -60,9 +60,14 @@ async function buildTree({ withAuthenticatedUrl = false, breakCtxOn = false } = 
   await root.plugin({
     name: 'fake-connection',
     apply(ctx) {
+      // 宿主真实结构：connection.authentication 是独立服务（插件 inject 里声明了它，
+      // 缺失会导致 cordis 抛 cannot get property ... without inject）。
+      // 本文件只关心 launchToken，给它一个最小空壳即可。
+      const authentication = { register: () => () => {}, authenticate: () => ({ rejection: 401 }) };
+      ctx.provide('connection.authentication', authentication);
       ctx.provide('connection', withAuthenticatedUrl
-        ? { authenticatedUrl: (base) => `${base}/?token=${TOKEN}` }
-        : {});
+        ? { authentication, authenticatedUrl: (base) => `${base}/?token=${TOKEN}` }
+        : { authentication });
     },
   });
 
@@ -74,7 +79,7 @@ async function buildTree({ withAuthenticatedUrl = false, breakCtxOn = false } = 
   const home = await mkdtemp(join(tmpdir(), 'launch-token-'));
   const fiber = root.plugin({
     name: 'dsh-pocket-nas',
-    inject: ['connection', 'webServer'],
+    inject: ['connection', 'webServer', 'connection.authentication'],
     apply(ctx) {
       if (breakCtxOn) {
         const realOn = ctx.on.bind(ctx);
