@@ -194,14 +194,54 @@ test('composer 弹层吸附为视口底部 sheet（上游 7209de8 / issue #88）
   assert.ok(css.includes('env(safe-area-inset-bottom'), '底部要避开手势条');
 });
 
-test('composer 底栏用稳定 card 标记并在 360px 视口保持单行（上游 5c56d24）', () => {
+test('composer 底栏用稳定 card 标记，窄屏允许换行（上游 #170 / #181）', () => {
   const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
   assert.ok(css.includes('[data-composer-card="true"] > [class$="_row"]'));
-  assert.ok(css.includes('flex-wrap: nowrap !important'));
+  assert.ok(css.includes('flex-wrap: wrap !important'), '放不下时应换行，而不是把模型名称盖到发送键上');
+  assert.ok(
+    !css.includes('flex-wrap: nowrap !important'),
+    '强锁单行会破坏宿主对 data-model-compact 的宽度测量',
+  );
+  assert.ok(
+    !/\[data-composer-card="true"\] > \[class\$="_row"\] > :last-child\s*\{[^}]*flex:\s*1 1 0/.test(css),
+    '不能把 trailing 压成 flex-basis:0，否则宿主测不到溢出，长模型名会盖住发送键',
+  );
   assert.ok(
     !css.includes('[class*="_card"]:has(textarea) > :last-child'),
     '会话 composer 底栏不能再依赖 textarea（编辑器已改 contenteditable）',
   );
+});
+
+test('模型名称过长时截断在自身区域内，不越过发送按钮', () => {
+  const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
+  assert.ok(
+    css.includes('[data-slot="conversation.input.model"] [class$="_trigger"]'),
+    '模型触发器要按稳定插槽定位，不依赖宿主构建哈希',
+  );
+  assert.match(
+    css,
+    /\[data-slot="conversation\.input\.model"\] \[class\$="_trigger"\]\s*\{[^}]*max-width:\s*100% !important;[^}]*min-width:\s*0 !important;[^}]*overflow:\s*hidden !important;/,
+    '触发器必须能收缩并裁掉超出部分',
+  );
+  assert.match(
+    css,
+    /\[data-slot="conversation\.input\.model"\] \[class\$="_triggerLabel"\],[\s\S]*?text-overflow:\s*ellipsis !important;/,
+    '模型名与推理力度都要单行省略',
+  );
+});
+
+test('聊天内容不撑出手机视口：长文本断行，表格/媒体/文件卡片留在消息列内', () => {
+  const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
+  assert.ok(
+    css.includes('[class$="_scroll"]:not([data-input-scroll]):has(p)'),
+    '消息滚动区要按稳定类名后缀定位，并排除 composer 输入区',
+  );
+  assert.ok(css.includes('overflow-wrap: anywhere !important;'), '长单词/URL/行内代码要能断行');
+  assert.ok(css.includes('[class$="_tableScroll"]'), '宽表格保留自己的横向滚动容器');
+  assert.ok(css.includes('[class$="_fileCard"]'), '文件附件卡片要允许收缩');
+  assert.ok(css.includes('flex-shrink: 1 !important;'), '固定 240px 的文件卡片在极窄屏必须可收缩');
+  assert.ok(css.includes(':has(.katex)'), '行内公式超宽时也要能横向滚动');
+  assert.ok(css.includes('overflow-x: clip !important;'), '消息滚动区本身不允许横向溢出');
 });
 
 test('统计行只从 composer.dock 标记，不误标 contenteditable composer 根节点（上游 5c56d24）', () => {

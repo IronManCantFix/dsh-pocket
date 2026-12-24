@@ -576,13 +576,19 @@ export const MOBILE_CSS = `
   }
 
   /* --- Composer bottom row on mobile ---
-     Keep add, permission, model, reasoning and send controls on one line at
-     the Honor 50's 360px CSS viewport. DSH's stable data-composer-card hook
-     survives the editor's textarea -> contenteditable migration.
-     （移植上游 5c56d24：旧锚点 [class*="_card"]:has(textarea) 在编辑器改为
-     contenteditable 后已失效，改用稳定钩子。） */
+     Let the control row wrap instead of forcing one line. DSH measures the
+     children (tools + trailing) to collapse the model seat to an icon when
+     they do not fit; forcing nowrap and a flex-basis:0 trailing group hid
+     that overflow from the measurement, so a long model name kept its
+     natural width and painted over the send button. Host default geometry
+     (trailing flex:none, row wrap) keeps that measurement honest. The
+     max-width caps below are the fallback for hosts without the measurement
+     and for names that still exceed the remaining room: the trigger
+     ellipsizes, and the send button stays visible and tappable.
+     DSH's stable data-composer-card hook survives the editor's textarea ->
+     contenteditable migration. */
   [data-phase] [data-composer-card="true"] > [class$="_row"] {
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap !important;
     gap: 6px !important;
     /* issue #181：宿主/皮肤把控制行高度钉在 28px，只让 flex-wrap 换行会把
        第二行内容裁掉（实测 scrollHeight 58 / clientHeight 28）。换行必须配上
@@ -601,9 +607,32 @@ export const MOBILE_CSS = `
     min-width: 0 !important;
   }
   [data-phase] [data-composer-card="true"] > [class$="_row"] > :last-child {
-    flex: 1 1 0 !important;
+    /* Do not override the host's flex:none here: the row measurement reads
+       this box's natural width to decide data-model-compact. */
+    max-width: 100% !important;
     min-width: 0 !important;
     gap: 6px !important;
+  }
+  [data-phase] [data-composer-card="true"] [data-slot="conversation.input.model"] > [class$="_root"] {
+    flex: 0 1 auto !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  [data-phase] [data-composer-card="true"] [data-slot="conversation.input.model"] [class$="_trigger"] {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+  [data-phase] [data-composer-card="true"] [data-slot="conversation.input.model"] [class$="_triggerLabel"],
+  [data-phase] [data-composer-card="true"] [data-slot="conversation.input.model"] [class$="_triggerEffort"] {
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  [data-phase] [data-composer-card="true"] [data-slot="conversation.input.model"] select {
+    max-width: 100% !important;
+    min-width: 0 !important;
   }
 
   /* --- 抽屉里的工作区不能被上下固定区块挤没（issue #196）---
@@ -647,6 +676,80 @@ export const MOBILE_CSS = `
   [data-phase] img {
     max-width: 100%;
     height: auto;
+  }
+
+  /* --- Keep transcript content inside the phone column ---
+     Markdown prose already wraps, but unbreakable inline code, inline TeX,
+     tool-output text, file cards and embedded media can still make a row
+     wider than the transcript. Those overflows get clipped at the viewport
+     edge (or drag the whole conversation sideways), so cap the content boxes
+     and let text break. Code blocks, terminal output and wide tables keep
+     their own horizontal scroll surfaces. */
+  [data-phase] [class$="_scroll"]:not([data-input-scroll]):has(p),
+  [data-phase] [class$="_column"] {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  [data-phase] [class$="_scroll"]:not([data-input-scroll]):has(p) {
+    overflow-x: clip !important;
+  }
+  [data-phase] :is([class$="_scroll"]:not([data-input-scroll]):has(p), [class$="_column"]) :is(
+    [class$="_markdown"],
+    [class$="_body"],
+    [class$="_details"],
+    [class$="_bubble"],
+    [class*="_text_"]
+  ) {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-wrap: anywhere !important;
+  }
+  [data-phase] :is([class$="_scroll"]:not([data-input-scroll]):has(p), [class$="_column"]) :is(
+    [class$="_userStack"],
+    [class$="_fileCard"],
+    [class$="_tableScroll"],
+    [class$="_imageButton"],
+    video,
+    iframe,
+    canvas
+  ) {
+    min-width: 0 !important;
+  }
+  [data-phase] :is([class$="_scroll"]:not([data-input-scroll]):has(p), [class$="_column"]) [class$="_fileCard"] {
+    flex-shrink: 1 !important;
+    max-width: 100% !important;
+  }
+  [data-phase] :is([class$="_scroll"]:not([data-input-scroll]):has(p), [class$="_column"]) :is(
+    video,
+    iframe,
+    canvas
+  ) {
+    max-width: 100% !important;
+  }
+  [data-phase] :is([class$="_scroll"]:not([data-input-scroll]):has(p), [class$="_column"]) [class$="_tableScroll"] {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  [data-phase] :is([class$="_scroll"]:not([data-input-scroll]):has(p), [class$="_column"]) :not(pre) > code {
+    max-width: 100% !important;
+    overflow-wrap: anywhere !important;
+  }
+  /* Inline TeX does not wrap; give the block a horizontal scroller only when
+     its formula is wider than the phone column. */
+  [data-phase] :is([class$="_scroll"]:not([data-input-scroll]):has(p), [class$="_column"]) [class$="_markdown"] :is(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    li
+  ):has(.katex) {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
   }
 
   /* --- Session header on mobile ---
